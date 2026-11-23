@@ -44,7 +44,8 @@ type Account struct {
 	Name       string    `json:"name"`
 	Hash       string    `json:"hash"`
 	Role       string    `json:"role"`
-	MustChange bool      `json:"must_change"` // the password was set by someone else: change it at the next login
+	MustChange bool      `json:"must_change"`   // the password was set by someone else: change it at the next login
+	SSO        string    `json:"sso,omitempty"` // issuer|subject of the single sign-on identity linked to this account
 	Created    time.Time `json:"created"`
 	LastLogin  time.Time `json:"last_login,omitzero"`
 }
@@ -254,6 +255,58 @@ func (a *Accounts) Add(name, role string) (string, error) {
 		return "", err
 	}
 	return pw, nil
+}
+
+// EnsureSSO returns the account linked to the single sign-on identity key (issuer|subject), creating one the first time.
+// It has no password: Hash is not a valid hash, so no password ever verifies. Its role follows the allow-list at every
+// sign-in, except that the last admin is never demoted. The name comes from the email address and is made unique.
+func (a *Accounts) EnsureSSO(key, email, role string) (Account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, u := range a.m {
+		if u.SSO != key {
+			continue
+		}
+		if u.Role != role && !(u.Role == RoleAdmin && a.admins() <= 1) {
+			u.Role = role
+		}
+		u.LastLogin = time.Now().UTC()
+		if err := a.save(); err != nil {
+			return Account{}, err
+		}
+		return *u, nil
+	}
+	base := strings.Trim(badNameChars.ReplaceAllString(strings.ToLower(email), "."), "._-")
+	if len(base) > 28 {
+		base = base[:28]
+	}
+	if base == "" {
+		base = "sso"
+	}
+	name := base
+	for n := 2; a.m[name] != nil; n++ {
+		name = base + "-" + strconv.Itoa(n)
+	}
+	u := &Account{Name: name, Hash: "!sso", Role: role, SSO: key, Created: time.Now().UTC(), LastLogin: time.Now().UTC()}
+	a.m[name] = u
+	if err := a.save(); err != nil {
+		delete(a.m, name)
+		return Account{}, err
+	}
+	return *u, nil
+}
+
+var badNameChars = regexp.MustCompile(`[^a-z0-9._-]`)
+
+// admins counts admin accounts; the caller holds mu.
+func (a *Accounts) admins() int {
+	n := 0
+	for _, u := range a.m {
+		if u.Role == RoleAdmin {
+			n++
+		}
+	}
+	return n
 }
 
 // Reset gives an existing account a new generated password, to be changed at its next login.

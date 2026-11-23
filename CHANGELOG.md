@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 
 ## [Unreleased]
 
+### Dashboard
+- Sign-in with an OpenID Connect provider (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `PUBLIC_URL`, `OIDC_EMAIL_ROLES`) next to the local accounts. SSO accounts have no usable password and the last admin is never demoted.
+- Edge SSO: `GET /api/auth/oidc/edge` accepts the ID token a trusted sign-in proxy forwards (`OIDC_EDGE_AUDIENCE`, `OIDC_EDGE_PROXIES`); the client secret is then optional. The login page hops there by itself over https. See `docs/login-flows.md`.
+
 ## [0.13.0] - 2026-11-21
 
 ### Dashboard
