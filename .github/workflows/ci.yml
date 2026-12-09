@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
       packages: write      # push to ghcr.io on tags
-      id-token: write      # build provenance
+      id-token: write      # build provenance and keyless cosign signing
       attestations: write
     steps:
       - name: Image name (registry paths must be lowercase)
@@ -78,6 +78,11 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532  # v4.1.3
+        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Sign the image (keyless, by digest)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
 
   release-binaries:
     # Attach the read-only `runners` CLI and the `runner-scaling` setup tool to the GitHub release for a v* tag.

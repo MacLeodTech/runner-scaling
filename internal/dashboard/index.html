@@ -121,18 +121,22 @@ async function tick(){
 
 async function api(path,body){const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
  let j={};try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,j}}
-let timer=null,me=null;
+let timer=null,me=null,manual=false;
 function show(app){$('app').classList.toggle('hide',!app);$('auth').classList.toggle('hide',app)}
 function card(h,p,fields,btn,fn){
  $('auth').innerHTML=`<div class="card"><h2>${h}</h2><p>${p}</p>${fields.map(([id,l,t,ac])=>`<label for="${id}">${l}</label><input id="${id}" type="${t}" autocomplete="${ac}">`).join('')}<button class="pri" id="go">${btn}</button><div class="msg" id="amsg"></div></div>`;
  const run=async()=>{$('go').disabled=true;$('amsg').textContent='';try{await fn()}finally{$('go').disabled=false}};
  $('go').onclick=run;$('auth').querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter')run()});show(false);($('auth').querySelector('input')||{}).focus?.()}
 function showLogin(){clearInterval(timer);me=null;card('Runners','Log in to see the runners.',[['u','Username','text','username'],['p','Password','password','current-password']],'Log in',async()=>{
- const r=await api('api/login',{username:$('u').value,password:$('p').value});if(!r.ok){$('amsg').textContent=r.j.error||'login failed';$('p').value='';return}boot()})}
+ const r=await api('api/login',{username:$('u').value,password:$('p').value});if(!r.ok){$('amsg').textContent=r.j.error||'login failed';$('p').value='';return}boot()});
+ const e=new URLSearchParams(location.search).get('sso_error');if(e){$('amsg').textContent=e;history.replaceState(null,'',location.pathname)}
+ api('api/auth/config').then(c=>{const o=c.ok&&c.j.oidc;if(!o)return;const a=document.createElement('a');a.className='pri';a.style.cssText='display:block;text-align:center;margin-top:10px;text-decoration:none';
+  if(o.edge&&!e&&!manual&&location.protocol==='https:'){location.replace(o.edge);return}
+  if(!o.edge&&!o.login)return;a.href=(o.edge&&!e)?o.edge:o.login;a.textContent=(o.edge&&!e)?'Continue with Edge SSO':'Sign in with '+o.name;$('go').after(a)})}
 function showChange(forced){clearInterval(timer);card('Change password',forced?'You are using a temporary password. Choose your own to continue.':'Choose a new password.',[['o','Current password','password','current-password'],['n','New password (8+ characters)','password','new-password'],['n2','New password again','password','new-password']],'Change password',async()=>{
  if($('n').value!==$('n2').value){$('amsg').textContent='The new passwords do not match';return}
  const r=await api('api/password',{old:$('o').value,new:$('n').value});if(!r.ok){$('amsg').textContent=r.j.error||'failed';return}boot()})}
-async function logout(){await api('api/logout',{});showLogin()}
+async function logout(){await api('api/logout',{});manual=true;showLogin()}
 function startDash(){show(true);if(me){$('who').textContent=me.name+(me.role==='admin'?' (admin)':'');['bPw','bOut','bSess'].forEach(i=>$(i).classList.remove('hide'));$('bUsers').classList.toggle('hide',me.role!=='admin')}
  $('bAudit').classList.toggle('hide',!me||me.role!=='admin');
  ['users','sessions','audit'].forEach(i=>$(i).classList.add('hide'));tick();clearInterval(timer);timer=setInterval(tick,3000)}
