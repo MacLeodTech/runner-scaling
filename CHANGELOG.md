@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-16
+
+### Added
+- CI publishes a `latest` tag on every stable `v*` release (not on pre-releases such as `v1.0.0-rc1`). It follows the newest release, so pulling it can cross a minor version; pin a tag or digest where that matters.
+
 ## [0.15.0] - 2026-12-16
 
 ### Changed
