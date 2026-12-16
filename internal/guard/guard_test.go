@@ -42,6 +42,7 @@ type fakeDocker struct {
 	memCalls    int
 	cpu         map[string]int64 // cumulative CPU ns by container name
 	statCalls   int
+	listCalls   int           // ContainerList calls
 	execGate    chan struct{} // if set, Exec blocks until it is closed (to hold a teardown mid-prune)
 	execEntered chan struct{} // if set, receives one value when Exec is reached
 }
@@ -126,6 +127,7 @@ func (f *fakeDocker) ContainerRemove(_ context.Context, id string) error {
 func (f *fakeDocker) ContainerList(_ context.Context, label string) ([]ContainerSummary, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.listCalls++
 	k, v, hasV := strings.Cut(label, "=")
 	var out []ContainerSummary
 	for n, c := range f.containers {
@@ -1121,6 +1123,7 @@ func TestCacheDirsValidation(t *testing.T) {
 
 func TestListWithStatsSumsContainersAndComputesCPU(t *testing.T) {
 	g, f := memGuard(t, "8G")
+	g.cpuWindowOverride = time.Millisecond
 	f.cpu = map[string]int64{}
 	if err := startSlot(t, g, 1); err != nil {
 		t.Fatal(err)
@@ -1771,5 +1774,46 @@ func TestBudgetFullIsWaitingNotDeny(t *testing.T) {
 	g.fail(rec, httptest.NewRequest("PUT", "/v1/slots/3", nil), fmt.Errorf("%w: /gate/firewall-ok is missing", ErrNotReady))
 	if !strings.Contains(logs.String(), "DENY") || strings.Contains(rec.Body.String(), api.ReasonBudgetFull) {
 		t.Errorf("a missing gate must stay a DENY without a budget reason:\n%s %s", logs.String(), rec.Body.String())
+	}
+}
+
+func TestListWithStatsListsContainersOnce(t *testing.T) {
+	g, f := memGuard(t, "8G")
+	if err := startSlot(t, g, 1); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.listCalls = 0
+	f.mu.Unlock()
+	if _, err := g.ListWithStats(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.listCalls != 1 {
+		t.Errorf("a dashboard poll listed containers %d times, want 1", f.listCalls)
+	}
+}
+
+func TestCPUPercentIgnoresPollsInsideTheWindow(t *testing.T) {
+	g, f := memGuard(t, "8G")
+	g.cpuWindowOverride = 150 * time.Millisecond
+	f.cpu = map[string]int64{}
+	if err := startSlot(t, g, 1); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := g.ListWithStats(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	f.cpu["ci-runner-1"] = 100_000_000 // 100ms of CPU over ~200ms: about half a core
+	a, _ := g.ListWithStats(ctx)
+	want := a[0].Stats.CPUPercent
+	if want < 20 || want > 80 {
+		t.Fatalf("cpu%% = %v", want)
+	}
+	f.cpu["ci-runner-1"] = 100_000_000 + 1_000_000 // a poll right after: 1ms of CPU in a few microseconds would read as hundreds of %
+	b, _ := g.ListWithStats(ctx)
+	if got := b[0].Stats.CPUPercent; got != want {
+		t.Errorf("a poll inside the window read %v, want the last rate %v", got, want)
 	}
 }
