@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 
 ### CI
 - A release now runs `cosign verify` right after signing, so a signature that was not really made fails the release job.
+- `runner-scaling init` rewrites the example's image pin whatever minor it names, so a release no longer breaks the onboarding test (it failed on the 0.13.0 changelog PR for this reason).
 - `scripts/pre-push.sh` runs the same gofmt, vet and race-test checks as CI before a push (`ln -s ../../scripts/pre-push.sh .git/hooks/pre-push`).
 
 ### Dashboard

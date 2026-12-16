@@ -45,8 +45,9 @@ type PlanInput struct {
 }
 
 var (
-	orgRE     = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
-	versionRE = regexp.MustCompile(`^v(\d+)\.(\d+)\.\d+`)
+	orgRE      = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
+	versionRE  = regexp.MustCompile(`^v(\d+)\.(\d+)\.\d+`)
+	imagePinRE = regexp.MustCompile(`runner-scaling:\d+\.\d+`)
 )
 
 // ChooseFence picks a /16 inside 172.16.0.0/12 that nothing on the host uses, preferring 172.30 (the examples').
@@ -180,7 +181,7 @@ func NewPlan(in PlanInput) (*Plan, error) {
 		return nil, err
 	}
 	if m := versionRE.FindStringSubmatch(in.Version); m != nil {
-		c = strings.ReplaceAll(c, "runner-scaling:0.13", "runner-scaling:"+m[1]+"."+m[2])
+		c = imagePinRE.ReplaceAllLiteralString(c, "runner-scaling:"+m[1]+"."+m[2]) // whatever minor the example pins today
 	}
 	p.Files["compose.yaml"] = File{[]byte(c), 0o644}
 
