@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,24 @@ import (
 
 	"github.com/MacLeodTech/runner-scaling/internal/api"
 )
+
+// StatusError is a guard answer other than the one wanted.
+type StatusError struct {
+	Method, Path string
+	Status       int
+	Msg          string
+	Reason       string // api.Reason*: set for expected backpressure such as a full memory budget
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("guard %s %s: %d %s", e.Method, e.Path, e.Status, e.Msg)
+}
+
+// budgetFull reports whether err is the guard holding a start back because the memory budget has no room yet.
+func budgetFull(err error) bool {
+	var se *StatusError
+	return errors.As(err, &se) && se.Reason == api.ReasonBudgetFull
+}
 
 // Guard is what the scaler needs from the guard.
 type Guard interface {
@@ -83,7 +102,7 @@ func (g *GuardClient) do(ctx context.Context, method, path string, body, out any
 	if resp.StatusCode != want {
 		var e api.Error
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&e)
-		return fmt.Errorf("guard %s %s: %d %s", method, path, resp.StatusCode, e.Error)
+		return &StatusError{Method: method, Path: path, Status: resp.StatusCode, Msg: e.Error, Reason: e.Reason}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)

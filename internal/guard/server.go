@@ -111,6 +111,14 @@ func (g *Guard) fail(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusServiceUnavailable
 	}
 	lvl, msg := slog.LevelError, "error"
+	if errors.Is(err, ErrBudgetFull) {
+		// Expected backpressure while the budget is full: not a refusal of anything the caller should not have asked.
+		// Counted as not_ready (and admission_refused at the check), but kept out of the DENY lines people alert on.
+		g.count.add(CounterNotReady)
+		g.log.Info("waiting", "method", r.Method, "path", r.URL.Path, "status", code, "reason", err.Error())
+		writeJSON(w, code, api.Error{Error: err.Error(), Reason: api.ReasonBudgetFull})
+		return
+	}
 	if code < 500 || code == http.StatusServiceUnavailable {
 		lvl, msg = slog.LevelWarn, "DENY"
 		switch code {

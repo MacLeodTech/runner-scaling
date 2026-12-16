@@ -60,4 +60,10 @@ type KeepCacheRequest struct {
 // Error is the body of every non-2xx response.
 type Error struct {
 	Error string `json:"error"`
+	// Reason is set when the refusal is expected backpressure rather than a rejected request. ReasonBudgetFull: the
+	// shared memory budget has no room yet, so the caller should wait and retry.
+	Reason string `json:"reason,omitempty"`
 }
+
+// ReasonBudgetFull is the Error.Reason of a start held back by the memory budget.
+const ReasonBudgetFull = "budget_full"

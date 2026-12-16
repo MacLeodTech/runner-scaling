@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-16
+
+### Security
+- Built with Go 1.27.5 and `golang.org/x/net` 0.64.0 (net/http, http2 and encoding/json advisories GO-2026-7037, -7038, -7049, -7051, -7052) and `go-jose` 4.1.6 (GO-2026-6810, -6812, -6813; used by the dashboard's OIDC sign-in). `govulncheck` is clean.
+
+### Guard and scaler
+- A start held back by a full memory budget is backpressure, not a refusal: the guard now logs it as `INFO waiting` instead of `DENY`
+  (the 503 and the `not_ready_total` / `admission_refused_total` counters are unchanged) and marks the response body with `"reason": "budget_full"`.
+  `DENY` lines are real refusals again, so alerts on them mean something. The firewall gate and wipe failures still log `DENY`.
+- The scaler logs a budget wait at INFO (any other failed start stays an ERROR) and backs off its retries: `RetryDelay` doubles for each
+  consecutive failed converge, up to 8x (2 minutes by default), and resets on success. A new message from GitHub still converges at once.
+  This cuts the JIT-config create and remove calls against GitHub while the host is busy.
+
+### CI
+- A release now runs `cosign verify` right after signing, so a signature that was not really made fails the release job.
+- `runner-scaling init` rewrites the example's image pin whatever minor it names, so a release no longer breaks the onboarding test (it failed on the 0.13.0 changelog PR for this reason).
+- `scripts/pre-push.sh` runs the same gofmt, vet and race-test checks as CI before a push (`ln -s ../../scripts/pre-push.sh .git/hooks/pre-push`).
+
 ### Dashboard
 - Sign-in with an OpenID Connect provider (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `PUBLIC_URL`, `OIDC_EMAIL_ROLES`) next to the local accounts. SSO accounts have no usable password and the last admin is never demoted.
 - Edge SSO: `GET /api/auth/oidc/edge` accepts the ID token a trusted sign-in proxy forwards (`OIDC_EDGE_AUDIENCE`, `OIDC_EDGE_PROXIES`); the client secret is then optional. The login page hops there by itself over https. See `docs/login-flows.md`.

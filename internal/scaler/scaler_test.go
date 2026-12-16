@@ -1,10 +1,15 @@
 package scaler
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -17,11 +22,12 @@ import (
 )
 
 type fakeGuard struct {
-	mu      sync.Mutex // the retry timer calls in from another goroutine
-	slots   map[int]api.Slot
-	failing bool
-	onStart func()   // runs before Start takes its lock; lets a test hold starts open
-	kept    []string // runners whose caches were vouched for
+	mu       sync.Mutex // the retry timer calls in from another goroutine
+	slots    map[int]api.Slot
+	failing  bool
+	startErr error    // if set, Start returns it
+	onStart  func()   // runs before Start takes its lock; lets a test hold starts open
+	kept     []string // runners whose caches were vouched for
 }
 
 func (g *fakeGuard) Info(context.Context) (api.Info, error) { return api.Info{}, nil }
@@ -41,6 +47,9 @@ func (g *fakeGuard) Start(_ context.Context, n int, r api.StartRequest) error {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.startErr != nil {
+		return g.startErr
+	}
 	if g.failing {
 		return errors.New("boom")
 	}
@@ -297,5 +306,82 @@ func TestSlotsStartInParallel(t *testing.T) {
 	defer g.mu.Unlock()
 	if len(g.slots) != 3 {
 		t.Fatalf("want 3 slots, got %v", g.slots)
+	}
+}
+
+func TestGuardClientMarksBudgetFull(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		if strings.Contains(r.URL.Path, "/slots/1") {
+			_ = json.NewEncoder(w).Encode(api.Error{Error: "not ready: memory budget: 7G in use of 8G", Reason: api.ReasonBudgetFull})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(api.Error{Error: "not ready: /gate/firewall-ok is missing"})
+	}))
+	defer srv.Close()
+	c := &GuardClient{c: srv.Client()}
+	c.c.Transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	}}
+	err := c.Start(context.Background(), 1, api.StartRequest{RunnerName: "x"})
+	if !budgetFull(err) || !strings.Contains(err.Error(), "503 not ready: memory budget") {
+		t.Errorf("slot 1 error = %v, want a budget-full 503 with the guard's message", err)
+	}
+	if err := c.Start(context.Background(), 2, api.StartRequest{RunnerName: "x"}); budgetFull(err) || err == nil {
+		t.Errorf("slot 2 error = %v, a missing gate is not a full budget", err)
+	}
+}
+
+func TestRetryDelayBacksOffAndResets(t *testing.T) {
+	s, g, _ := newScaler(2)
+	s.RetryDelay = time.Second
+	g.failing = true
+	var got []time.Duration
+	for range 6 {
+		if err := s.Scale(context.Background(), stats(1)); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, s.retryDelay())
+		s.mu.Lock()
+		s.retry.Stop() // the test drives each converge itself
+		s.retry = nil
+		s.mu.Unlock()
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 8 * time.Second, 8 * time.Second}
+	if !slices.Equal(got, want) {
+		t.Errorf("delays = %v, want %v", got, want)
+	}
+	g.mu.Lock()
+	g.failing = false
+	g.mu.Unlock()
+	if err := s.Scale(context.Background(), stats(1)); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.retryDelay(); d != time.Second {
+		t.Errorf("after a successful start the delay is %v, want it reset to %v", d, time.Second)
+	}
+}
+
+func TestBudgetFullIsNotLoggedAsError(t *testing.T) {
+	var logs bytes.Buffer
+	s, g, _ := newScaler(1)
+	s.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	s.RetryDelay = time.Hour
+	g.startErr = &StatusError{Method: "PUT", Path: "/v1/slots/1", Status: 503, Msg: "not ready: memory budget: full", Reason: api.ReasonBudgetFull}
+	if err := s.Scale(context.Background(), stats(1)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "waits for the memory budget") {
+		t.Errorf("a full budget must log at INFO, got:\n%s", logs.String())
+	}
+	g.startErr = errors.New("boom")
+	s.mu.Lock()
+	s.retry.Stop()
+	s.retry = nil
+	s.mu.Unlock()
+	logs.Reset()
+	_ = s.Scale(context.Background(), stats(1))
+	if !strings.Contains(logs.String(), "level=ERROR") {
+		t.Errorf("any other failed start stays an ERROR, got:\n%s", logs.String())
 	}
 }

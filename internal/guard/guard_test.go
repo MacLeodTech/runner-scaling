@@ -1736,3 +1736,40 @@ func TestDindStoreWiped(t *testing.T) {
 		t.Error("unrelated cache dir matched")
 	}
 }
+
+// A full memory budget is backpressure: the scaler hits it every few seconds while a burst of jobs waits. It must not
+// show up as DENY (people alert on DENY lines), and the API must say why so the scaler can wait instead of erroring.
+func TestBudgetFullIsWaitingNotDeny(t *testing.T) {
+	g, f := memGuard(t, "8G")
+	var logs bytes.Buffer
+	g.log = slog.New(slog.NewTextHandler(&logs, nil))
+	h := g.Handler()
+	f.containers["ci-runner-2"] = &fakeContainer{state: "running", spec: ContainerSpec{Labels: map[string]string{labelInstance: "ci", labelSlot: "2", labelRole: "runner"}}}
+	f.mem["ci-runner-2"] = 8 * gib
+
+	rec := do(t, h, "PUT", "/v1/slots/3", fmt.Sprintf(`{"runner_name":"ci-3-abcd12","jit_config":%q}`, jitFor("ci-3-abcd12", "https://github.com/example-org")))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+	var body api.Error
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Reason != api.ReasonBudgetFull || !strings.HasPrefix(body.Error, "not ready: memory budget:") {
+		t.Errorf("body = %+v, want reason %q and the usual message", body, api.ReasonBudgetFull)
+	}
+	if strings.Contains(logs.String(), "DENY") || !strings.Contains(logs.String(), "level=INFO msg=waiting") {
+		t.Errorf("a full budget must log as INFO waiting, not DENY:\n%s", logs.String())
+	}
+	if c := g.count.snapshot(); c[CounterNotReady] != 1 || c[CounterAdmissionRefused] != 1 {
+		t.Errorf("counters = %v, want not_ready and admission_refused each 1", c)
+	}
+
+	// Any other "not ready" (the firewall gate, a failed wipe) is still a DENY line with no budget reason.
+	logs.Reset()
+	rec = httptest.NewRecorder()
+	g.fail(rec, httptest.NewRequest("PUT", "/v1/slots/3", nil), fmt.Errorf("%w: /gate/firewall-ok is missing", ErrNotReady))
+	if !strings.Contains(logs.String(), "DENY") || strings.Contains(rec.Body.String(), api.ReasonBudgetFull) {
+		t.Errorf("a missing gate must stay a DENY without a budget reason:\n%s %s", logs.String(), rec.Body.String())
+	}
+}

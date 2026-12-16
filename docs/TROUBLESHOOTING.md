@@ -32,7 +32,7 @@ expired token (`docker logout ghcr.io`, then retry).
 **The guard exits at start with `field … not found in type …` (an unknown config key).** Your config uses a key this image version
 does not know. The guard rejects unknown keys on purpose. Use the example files from the same version as your image, or
 update the image. Validate any config without starting anything:
-`docker run --rm -v "$PWD/guard.yaml:/c.yaml:ro" ghcr.io/macleodtech/runner-scaling:0.13 guard --check --config /c.yaml`.
+`docker run --rm -v "$PWD/guard.yaml:/c.yaml:ro" ghcr.io/macleodtech/runner-scaling:0.14 guard --check --config /c.yaml`.
 
 **The guard exits with `unset environment variables: NAME`.** The config contains `${NAME}` and the guard container has
 no such variable. Add it to the guard's `environment:` or remove the reference.
@@ -88,8 +88,9 @@ Work through these in order; each is a real cause of "Queued" that never starts.
    (or you pinned the wrong one). If the log's URL is still your own organization's, update `tenant_url`.
 5. **The firewall gate is missing.** The DENY or 503 says `…/firewall-ok is missing (is the firewall up?)`. The firewall
    container must be running and healthy: `docker compose logs firewall`. See [below](#the-firewall-does-not-block-the-lan).
-6. **The memory budget is full.** The 503 says `memory budget: X in use of Y, need Z reserve`. New runners wait until
-   running ones finish (they are retried automatically). If it is always full, lower the per-runner `memory` or `max_slots`, or raise
+6. **The memory budget is full.** The 503 says `memory budget: X in use of Y, need Z reserve`. It is logged by the guard as
+   `INFO waiting` (not `DENY`) and by the scaler as `start slot waits for the memory budget`. New runners wait until
+   running ones finish (they are retried automatically, with a growing delay up to 8x `RetryDelay`, 2 minutes by default). If it is always full, lower the per-runner `memory` or `max_slots`, or raise
    `memory_budget`. If it says "the host has … free and keeps … for other services", something else on the host is using the memory
    (`memory_host_headroom`).
 7. **The runner image is too old.** GitHub refuses runners past a version cutoff, and jobs just wait. Run
@@ -162,7 +163,7 @@ it") to slow a job instead of killing it.
 | `DENY … is not under the pinned tenant` | the registration points somewhere other than the pinned tenant | if the URL is your org's, update `tenant_url`; if not, **investigate**: something other than your scaler is talking to the guard |
 | `DENY … AgentName is …, want …` | the registration's runner name differs from the one requested | a bug or tampering; report it if it persists |
 | `503 … is missing (is the firewall up?)` | the firewall gate file is absent | start or fix the firewall container |
-| `503 … memory budget: … in use of …` | the memory budget is full | wait, or raise the budget / lower limits |
+| `waiting … 503 … memory budget: … in use of …` (INFO, no `DENY`) | the memory budget is full | wait, or raise the budget / lower limits |
 | `409 … slot N is in use / starting` | a race between the scaler and the guard | harmless; it retries |
 | `docker-policy … DENY … differs from the guard's template at /…` | a create request differs from what the config builds, at the named field | see [above](#nothing-starts); if you changed nothing, investigate |
 | `docker-policy … DENY … is not an API call the guard makes` | something asked Docker for a call outside the guard's list | investigate who can reach the policy socket |
