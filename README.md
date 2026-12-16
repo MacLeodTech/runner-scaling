@@ -178,8 +178,8 @@ names. The guard decodes it and requires that:
 ## Setup
 
 > **Image:** `ghcr.io/macleodtech/runner-scaling` is public. CI builds and attests it on every `v*` tag. Pin a tag or digest
-> in your compose file rather than `:latest` (published from the first release after 0.15.0, and it follows every stable release, so
-> a pull can cross a minor version), and check the attestation with `gh attestation verify`. The image is also signed
+> in your compose file rather than `:latest` (published from 0.15.1, and it follows every stable release, so
+> a pull can cross a minor version; see [RELEASES.md](RELEASES.md)), and check the attestation with `gh attestation verify`. The image is also signed
 > keylessly with cosign (from 0.14.0): `cosign verify ghcr.io/macleodtech/runner-scaling:<tag>
 > --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/MacLeodTech/runner-scaling/\.github/workflows/ci\.yml@refs/tags/v'`.
 
