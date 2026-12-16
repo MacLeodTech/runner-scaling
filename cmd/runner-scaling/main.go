@@ -353,6 +353,29 @@ func runScaler(ctx context.Context, log *slog.Logger, args []string) error {
 				log.Info("dashboard admin password is managed by DASHBOARD_ADMIN_PASSWORD", "updated", changed)
 			}
 			dash.Auth = dashboard.NewAuth(accts, log.WithGroup("auth"))
+			// Optional sign-in with an OpenID Connect provider (and Edge SSO through the trusted sign-in proxy). Local
+			// accounts keep working next to it, so a provider outage never locks the admin out.
+			if issuer := env("OIDC_ISSUER", ""); issuer != "" {
+				sec, err := secret("OIDC_CLIENT_SECRET")
+				if err != nil {
+					return fmt.Errorf("OIDC_CLIENT_SECRET: %w", err)
+				}
+				roles, err := dashboard.ParseEmailRoles(env("OIDC_EMAIL_ROLES", ""))
+				if err != nil {
+					return fmt.Errorf("OIDC_EMAIL_ROLES: %w", err)
+				}
+				proxies, err := dashboard.ParseProxies(env("OIDC_EDGE_PROXIES", ""))
+				if err != nil {
+					return fmt.Errorf("OIDC_EDGE_PROXIES: %w", err)
+				}
+				sso := &dashboard.SSO{Auth: dash.Auth, Cfg: dashboard.SSOConfig{Issuer: issuer, ClientID: env("OIDC_CLIENT_ID", ""), ClientSecret: sec,
+					PublicURL: env("PUBLIC_URL", ""), Name: env("OIDC_NAME", ""), EmailRoles: roles, EdgeAudience: env("OIDC_EDGE_AUDIENCE", ""), EdgeProxies: proxies}}
+				if err := sso.Cfg.Validate(); err != nil {
+					return fmt.Errorf("dashboard sign-in: %w", err)
+				}
+				dash.Auth.SSO = sso
+				log.Info("dashboard single sign-on is on", "issuer", issuer, "edge", sso.Cfg.EdgeAudience != "")
+			}
 			// The audit trail lives next to the users file unless told otherwise; "off" turns it off.
 			switch af := env("DASHBOARD_AUDIT_FILE", filepath.Join(filepath.Dir(uf), "audit.jsonl")); af {
 			case "off":

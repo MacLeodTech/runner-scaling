@@ -40,6 +40,7 @@ type Auth struct {
 	Accounts *Accounts
 	Log      *slog.Logger
 	Audit    *Audit // optional: account and login events are appended here
+	SSO      *SSO   // optional: sign-in with an OpenID Connect provider, and Edge SSO through a trusted proxy
 
 	mu       sync.Mutex
 	sessions map[string]session // sha256(cookie value) -> session
@@ -218,6 +219,9 @@ type meResp struct {
 
 // routes registers the account endpoints.
 func (a *Auth) routes(mux *http.ServeMux) {
+	if a.SSO != nil {
+		a.SSO.routes(mux)
+	}
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		if u, ok := a.current(r); ok {
 			writeJSON(w, 200, meResp{true, u.Name, u.Role, u.MustChange})
