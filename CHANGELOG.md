@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
 ### Changed
 - Fewer round trips at the seams between components, with no change in behaviour. The guard lists containers once per dashboard poll instead of twice. The scaler looks at the guard's slots once per GitHub message instead of once per trusted job plus once more. While the memory budget is full, a retry tries one slot, not every slot it wants, so it costs one JIT config at GitHub instead of one per slot; when that slot gets in, the rest follow at once.
 - Dashboard CPU % is measured over at least one second. Polls that arrive sooner (a UI refresh next to a Prometheus scrape) get the last rate instead of a noisy one, and no longer shorten each other's window.
