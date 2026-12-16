@@ -28,12 +28,14 @@ type fakeGuard struct {
 	startErr error    // if set, Start returns it
 	onStart  func()   // runs before Start takes its lock; lets a test hold starts open
 	kept     []string // runners whose caches were vouched for
+	listed   int      // Slots calls
 }
 
 func (g *fakeGuard) Info(context.Context) (api.Info, error) { return api.Info{}, nil }
 func (g *fakeGuard) Slots(context.Context) ([]api.Slot, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.listed++
 	var out []api.Slot
 	for _, s := range g.slots {
 		out = append(out, s)
@@ -383,5 +385,65 @@ func TestBudgetFullIsNotLoggedAsError(t *testing.T) {
 	_ = s.Scale(context.Background(), stats(1))
 	if !strings.Contains(logs.String(), "level=ERROR") {
 		t.Errorf("any other failed start stays an ERROR, got:\n%s", logs.String())
+	}
+}
+
+func TestOneSlotListingServesAllJobsInAMessage(t *testing.T) {
+	s, g, _ := newScaler(3)
+	s.TrustedRefs = []string{"refs/heads/main"}
+	if err := s.Scale(context.Background(), stats(3)); err != nil {
+		t.Fatal(err)
+	}
+	var started []*scaleset.JobStarted
+	for n := 1; n <= 3; n++ {
+		started = append(started, &scaleset.JobStarted{RunnerName: g.slots[n].RunnerName, JobMessageBase: scaleset.JobMessageBase{
+			EventName: "push", JobWorkflowRef: "example-org/app/.github/workflows/ci.yml@refs/heads/main"}})
+	}
+	g.listed = 0
+	if err := s.Scale(context.Background(), &scaleset.RunnerScaleSetMessage{JobStartedMessages: started}); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.kept) != 3 {
+		t.Fatalf("kept %v", g.kept)
+	}
+	if g.listed != 2 { // one for the message's jobs, one for converge
+		t.Errorf("the guard listed its slots %d times for one message, want 2", g.listed)
+	}
+}
+
+func TestBudgetWaitProbesWithOneStart(t *testing.T) {
+	s, g, gh := newScaler(4)
+	s.RetryDelay = time.Hour
+	g.startErr = &StatusError{Method: "PUT", Status: 503, Msg: "not ready: memory budget: full", Reason: api.ReasonBudgetFull}
+	stop := func() {
+		s.mu.Lock()
+		if s.retry != nil {
+			s.retry.Stop()
+			s.retry = nil
+		}
+		s.mu.Unlock()
+	}
+	if err := s.Scale(context.Background(), stats(4)); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	if gh.nextID != 4 {
+		t.Fatalf("first try wants all 4 slots, made %d JIT configs", gh.nextID)
+	}
+	if err := s.Scale(context.Background(), stats(4)); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	if gh.nextID != 5 {
+		t.Errorf("while the budget is full a retry costs one JIT config, made %d more", gh.nextID-4)
+	}
+	g.mu.Lock()
+	g.startErr = nil
+	g.mu.Unlock()
+	if err := s.Scale(context.Background(), stats(4)); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.slots) != 4 {
+		t.Errorf("once the probe gets in the rest follow at once, got %d slots", len(g.slots))
 	}
 }

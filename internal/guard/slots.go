@@ -66,12 +66,14 @@ type Guard struct {
 	cacheDirty map[int]bool   // slots whose caches could not be emptied
 	cpuMu      sync.Mutex
 	cpuPrev    map[string]cpuSample // container id -> last CPU reading, for the dashboard's CPU %
-	overMem    int                  // consecutive reap ticks over memory_budget; only touched by Reap
-	gateDown   bool                 // require_file was missing at the last reap tick; only touched by Reap
-	gateSince  time.Time            // when it went missing; only touched by Reap
-	nameRE     *regexp.Regexp
-	count      counters
-	hostAvail  func() (int64, error) // the host's available memory; a test seam, /proc/meminfo in production
+	// cpuWindowOverride replaces cpuWindow when set (tests).
+	cpuWindowOverride time.Duration
+	overMem           int       // consecutive reap ticks over memory_budget; only touched by Reap
+	gateDown          bool      // require_file was missing at the last reap tick; only touched by Reap
+	gateSince         time.Time // when it went missing; only touched by Reap
+	nameRE            *regexp.Regexp
+	count             counters
+	hostAvail         func() (int64, error) // the host's available memory; a test seam, /proc/meminfo in production
 }
 
 func New(cfg *Config, d Docker, log *slog.Logger) *Guard {
@@ -119,6 +121,11 @@ func (g *Guard) List(ctx context.Context) ([]api.Slot, error) {
 	if err != nil {
 		return nil, err
 	}
+	return g.slotsOf(cs), nil
+}
+
+// slotsOf groups this pool's containers into slots, plus the slots that are still starting.
+func (g *Guard) slotsOf(cs []ContainerSummary) []api.Slot {
 	by := map[int]*api.Slot{}
 	for _, c := range cs {
 		n, err := strconv.Atoi(c.Labels[labelSlot])
@@ -149,25 +156,35 @@ func (g *Guard) List(ctx context.Context) ([]api.Slot, error) {
 	for _, k := range slices.Sorted(maps.Keys(by)) {
 		out = append(out, *by[k])
 	}
-	return out, nil
+	return out
 }
 
 type cpuSample struct {
 	nanos int64
 	at    time.Time
+	pct   float64 // the rate measured when this sample was taken
+}
+
+// cpuWindow is the shortest span a CPU rate is measured over. Callers that poll more often (the dashboard, a
+// Prometheus scrape) get the last rate instead of a noisy one from a few milliseconds of data, and do not shorten
+// each other's window.
+const cpuWindow = time.Second
+
+func (g *Guard) cpuMinWindow() time.Duration {
+	if g.cpuWindowOverride > 0 {
+		return g.cpuWindowOverride
+	}
+	return cpuWindow
 }
 
 // ListWithStats is List plus each slot's resource use, summed over its containers. CPU % is the change since the
 // previous call, so the first sample of a container reads 0. A container that can't be sampled is left out.
 func (g *Guard) ListWithStats(ctx context.Context) ([]api.Slot, error) {
-	slots, err := g.List(ctx)
+	cs, err := g.d.ContainerList(ctx, labelInstance+"="+g.cfg.Prefix) // one list serves both the slots and the sampling
 	if err != nil {
 		return nil, err
 	}
-	cs, err := g.d.ContainerList(ctx, labelInstance+"="+g.cfg.Prefix)
-	if err != nil {
-		return nil, err
-	}
+	slots := g.slotsOf(cs)
 	idx := map[int]int{}
 	for i := range slots {
 		idx[slots[i].Slot] = i
@@ -221,11 +238,18 @@ func (g *Guard) ListWithStats(ctx context.Context) ([]api.Slot, error) {
 		st.NetTxBytes += r.u.NetTx
 		st.BlkReadBytes += r.u.BlkRead
 		st.BlkWriteBytes += r.u.BlkWrite
-		if p, ok := g.cpuPrev[r.id]; ok && r.at.After(p.at) && r.u.CPUNanos >= p.nanos {
-			st.CPUPercent += float64(r.u.CPUNanos-p.nanos) / float64(r.at.Sub(p.at).Nanoseconds()) * 100
-		}
-		g.cpuPrev[r.id] = cpuSample{r.u.CPUNanos, r.at}
 		seen[r.id] = true
+		p, had := g.cpuPrev[r.id]
+		if had && r.at.Sub(p.at) < g.cpuMinWindow() {
+			st.CPUPercent += p.pct // too soon for a fresh rate; the baseline stays where it was
+			continue
+		}
+		var pct float64
+		if had && r.at.After(p.at) && r.u.CPUNanos >= p.nanos {
+			pct = float64(r.u.CPUNanos-p.nanos) / float64(r.at.Sub(p.at).Nanoseconds()) * 100
+		}
+		st.CPUPercent += pct
+		g.cpuPrev[r.id] = cpuSample{r.u.CPUNanos, r.at, pct}
 	}
 	for id := range g.cpuPrev { // forget containers that are gone
 		if !seen[id] {

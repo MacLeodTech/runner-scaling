@@ -51,6 +51,7 @@ type Scaler struct {
 	mu           sync.Mutex // serialises Scale and the retry timer
 	retry        *time.Timer
 	failStreak   int             // consecutive converges with a failed start; stretches the retry delay
+	budgetWait   bool            // the last converge was held back by the memory budget: probe with one start, not all
 	busy         map[string]bool // runners that have started a job
 	lastAssigned int
 }
@@ -82,17 +83,35 @@ func (s *Scaler) scale(ctx context.Context, msg *scaleset.RunnerScaleSetMessage)
 			return fmt.Errorf("acquire jobs: %w", err)
 		}
 	}
+	// One look at the guard's slots serves every job in this message; converge takes its own, after they changed.
+	var slots []api.Slot
+	look := func() ([]api.Slot, error) {
+		if slots != nil {
+			return slots, nil
+		}
+		got, err := s.Guard.Slots(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if got == nil {
+			got = []api.Slot{} // an empty answer is still an answer
+		}
+		slots = got
+		return slots, nil
+	}
 	for _, j := range msg.JobStartedMessages {
 		s.Log.Info("job started", "runner", j.RunnerName, "repo", j.OwnerName+"/"+j.RepositoryName, "job", j.JobDisplayName)
 		s.busy[j.RunnerName] = true
 		if s.trusted(&j.JobMessageBase) {
-			if err := s.keepCache(ctx, j.RunnerName); err != nil {
+			cur, err := look()
+			if err != nil {
 				return err
 			}
+			s.keepCache(ctx, cur, j.RunnerName)
 		}
 	}
 	if len(msg.JobCompletedMessages) > 0 {
-		slots, err := s.Guard.Slots(ctx)
+		slots, err := look()
 		if err != nil {
 			return err
 		}
@@ -126,13 +145,9 @@ func (s *Scaler) trusted(j *scaleset.JobMessageBase) bool {
 	return ok && slices.Contains(s.TrustedRefs, ref) && slices.Contains(trustedEvents, j.EventName)
 }
 
-// keepCache asks the guard to leave the caches of the slot running runner alone when it is torn down. A guard that
-// can't be reached is an error; a refusal (the runner already left) only means the caches get wiped.
-func (s *Scaler) keepCache(ctx context.Context, runner string) error {
-	slots, err := s.Guard.Slots(ctx)
-	if err != nil {
-		return err
-	}
+// keepCache asks the guard to leave the caches of the slot running runner (found in slots) alone when it is torn
+// down. A refusal (the runner already left) only means the caches get wiped.
+func (s *Scaler) keepCache(ctx context.Context, slots []api.Slot, runner string) {
 	for _, sl := range slots {
 		if sl.RunnerName == runner {
 			if err := s.Guard.KeepCache(ctx, sl.Slot, runner); err != nil {
@@ -140,7 +155,6 @@ func (s *Scaler) keepCache(ctx context.Context, runner string) error {
 			}
 		}
 	}
-	return nil
 }
 
 func (s *Scaler) converge(ctx context.Context, assigned int) error {
@@ -173,13 +187,20 @@ func (s *Scaler) converge(ctx context.Context, assigned int) error {
 				free = append(free, n)
 			}
 		}
+		// While the memory budget is full every start is refused, and each one costs a JIT config at GitHub and its
+		// removal. Try one slot; when it gets in, converge again for the rest.
+		probe := s.budgetWait && len(free) > 1
+		if probe {
+			free = free[:1]
+		}
 		// Each start waits for dind to be healthy, so run them side by side.
 		var wg sync.WaitGroup
-		var failed atomic.Bool
+		var failed, full atomic.Bool
 		for _, n := range free {
 			wg.Go(func() {
 				if err := s.startSlot(ctx, n); err != nil {
 					if budgetFull(err) { // the host is busy, not broken: wait for a slot to free up
+						full.Store(true)
 						s.Log.Info("start slot waits for the memory budget", "slot", n, "err", err)
 					} else {
 						s.Log.Error("start slot", "slot", n, "err", err)
@@ -189,14 +210,19 @@ func (s *Scaler) converge(ctx context.Context, assigned int) error {
 			})
 		}
 		wg.Wait()
+		s.budgetWait = full.Load()
 		if failed.Load() {
 			s.failStreak++
 			s.scheduleRetry(ctx)
 		} else {
 			s.failStreak = 0
+			if probe { // the budget has room again
+				return s.converge(ctx, assigned)
+			}
 		}
 	case target < current:
 		s.failStreak = 0
+		s.budgetWait = false
 		// Only idle runners go: one that is mid-job finishes, exits and is reaped.
 		excess := current - target
 		for _, sl := range slots {
