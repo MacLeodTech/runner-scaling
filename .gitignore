@@ -6,3 +6,6 @@ examples/*.local.*
 
 # Private notes, never committed
 /ROADMAP.md
+
+# CodeGraph index (local)
+.codegraph/
