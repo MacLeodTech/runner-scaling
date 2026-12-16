@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 
 ## [0.14.0] - 2026-12-16
 
+### Security
+- Built with Go 1.27.5 and `golang.org/x/net` 0.64.0 (net/http, http2 and encoding/json advisories GO-2026-7037, -7038, -7049, -7051, -7052) and `go-jose` 4.1.6 (GO-2026-6810, -6812, -6813; used by the dashboard's OIDC sign-in). `govulncheck` is clean.
+
 ### Guard and scaler
 - A start held back by a full memory budget is backpressure, not a refusal: the guard now logs it as `INFO waiting` instead of `DENY`
   (the 503 and the `not_ready_total` / `admission_refused_total` counters are unchanged) and marks the response body with `"reason": "budget_full"`.
