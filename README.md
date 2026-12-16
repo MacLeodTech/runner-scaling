@@ -178,7 +178,9 @@ names. The guard decodes it and requires that:
 ## Setup
 
 > **Image:** `ghcr.io/macleodtech/runner-scaling` is public. CI builds and attests it on every `v*` tag. Pin a tag or digest
-> in your compose file rather than `:latest`, and check the attestation with `gh attestation verify`.
+> in your compose file rather than `:latest`, and check the attestation with `gh attestation verify`. The image is also signed
+> keylessly with cosign (from 0.14.0): `cosign verify ghcr.io/macleodtech/runner-scaling:<tag>
+> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/MacLeodTech/runner-scaling/\.github/workflows/ci\.yml@refs/tags/v'`.
 
 1. **Credentials for the scaler.** A GitHub App (recommended: `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_INSTALLATION_ID`,
    `GITHUB_APP_PRIVATE_KEY` or `GITHUB_APP_PRIVATE_KEY_FILE`) with organization *Self-hosted runners: read and
@@ -403,7 +405,7 @@ serve metrics itself; its read-only `GET /v1/counters` is what the scaler reads)
 | Counter | Meaning |
 |---|---|
 | `denied_total` | a bad or refused request, or an unknown endpoint: the guard's API was misused. **Alert on any.** |
-| `not_ready_total` | a start refused with 503: the memory budget was full, or the firewall gate was missing |
+| `not_ready_total` | a start refused with 503: the memory budget was full (logged as INFO `waiting`), or the firewall gate was missing (logged as `DENY`) |
 | `admission_refused_total` | starts held back by the memory budget (normal under load; a steady climb with idle memory means the reserve or ramp is too cautious) |
 | `module_blocklist_failures_total` | `module_blocklist` could not be written at startup: jobs can still make the host load those modules. **Alert on any.** |
 | `gate_withdrawn_total` | `require_file` vanished (the firewall rules were lost): running slots may be unfenced until it returns. **Alert on any.** |

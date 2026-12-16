@@ -38,7 +38,18 @@ var (
 	ErrBadRequest = errors.New("bad request")
 	ErrConflict   = errors.New("conflict")
 	ErrNotReady   = errors.New("not ready")
+	// ErrBudgetFull is a kind of ErrNotReady: the memory budget has no room for another slot yet. It is backpressure,
+	// not a rejected request, so it is logged as "waiting" and not as DENY, and the API marks it with a reason.
+	ErrBudgetFull = errors.New("memory budget full")
 )
+
+// budgetFullError reads as "not ready: <msg>" and matches both ErrNotReady and ErrBudgetFull.
+type budgetFullError struct{ msg string }
+
+func (e *budgetFullError) Error() string { return ErrNotReady.Error() + ": " + e.msg }
+func (e *budgetFullError) Is(target error) bool {
+	return target == ErrNotReady || target == ErrBudgetFull
+}
 
 // Guard creates and removes runner slots from its fixed templates.
 type Guard struct {
@@ -1110,11 +1121,11 @@ func (g *Guard) admit(ctx context.Context, slot int) error {
 	if total+g.cfg.memReserve > budget {
 		g.count.add(CounterAdmissionRefused)
 		if limited {
-			return fmt.Errorf("%w: memory budget: %s in use of %s (the host has %s free and keeps %s for other services), need %s reserve", ErrNotReady,
-				fmtBytes(total), fmtBytes(budget), fmtBytes(avail), fmtBytes(g.cfg.memHeadroom), fmtBytes(g.cfg.memReserve))
+			return &budgetFullError{fmt.Sprintf("memory budget: %s in use of %s (the host has %s free and keeps %s for other services), need %s reserve",
+				fmtBytes(total), fmtBytes(budget), fmtBytes(avail), fmtBytes(g.cfg.memHeadroom), fmtBytes(g.cfg.memReserve))}
 		}
-		return fmt.Errorf("%w: memory budget: %s in use of %s, need %s reserve", ErrNotReady,
-			fmtBytes(total), fmtBytes(g.cfg.memBudget), fmtBytes(g.cfg.memReserve))
+		return &budgetFullError{fmt.Sprintf("memory budget: %s in use of %s, need %s reserve",
+			fmtBytes(total), fmtBytes(g.cfg.memBudget), fmtBytes(g.cfg.memReserve))}
 	}
 	return nil
 }

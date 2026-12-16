@@ -83,6 +83,12 @@ jobs:
       - name: Sign the image (keyless, by digest)
         if: startsWith(github.ref, 'refs/tags/v')
         run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
+      - name: Verify the signature just made (fails the release job if signing silently did not work)
+        run: |
+          cosign verify "${IMAGE}@${{ steps.build.outputs.digest }}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ci.yml@${GITHUB_REF}" >/dev/null
+        if: startsWith(github.ref, 'refs/tags/v')
 
   release-binaries:
     # Attach the read-only `runners` CLI and the `runner-scaling` setup tool to the GitHub release for a v* tag.

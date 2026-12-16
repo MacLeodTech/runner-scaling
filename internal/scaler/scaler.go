@@ -50,6 +50,7 @@ type Scaler struct {
 
 	mu           sync.Mutex // serialises Scale and the retry timer
 	retry        *time.Timer
+	failStreak   int             // consecutive converges with a failed start; stretches the retry delay
 	busy         map[string]bool // runners that have started a job
 	lastAssigned int
 }
@@ -178,16 +179,24 @@ func (s *Scaler) converge(ctx context.Context, assigned int) error {
 		for _, n := range free {
 			wg.Go(func() {
 				if err := s.startSlot(ctx, n); err != nil {
-					s.Log.Error("start slot", "slot", n, "err", err)
+					if budgetFull(err) { // the host is busy, not broken: wait for a slot to free up
+						s.Log.Info("start slot waits for the memory budget", "slot", n, "err", err)
+					} else {
+						s.Log.Error("start slot", "slot", n, "err", err)
+					}
 					failed.Store(true)
 				}
 			})
 		}
 		wg.Wait()
 		if failed.Load() {
+			s.failStreak++
 			s.scheduleRetry(ctx)
+		} else {
+			s.failStreak = 0
 		}
 	case target < current:
+		s.failStreak = 0
 		// Only idle runners go: one that is mid-job finishes, exits and is reaped.
 		excess := current - target
 		for _, sl := range slots {
@@ -229,10 +238,7 @@ func (s *Scaler) scheduleRetry(ctx context.Context) {
 	if s.retry != nil {
 		return
 	}
-	d := s.RetryDelay
-	if d <= 0 {
-		d = 15 * time.Second
-	}
+	d := s.retryDelay()
 	s.retry = time.AfterFunc(d, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -244,6 +250,17 @@ func (s *Scaler) scheduleRetry(ctx context.Context) {
 			s.Log.Warn("retry after failed start", "err", err) // the next poll hits the same error and stops the listener
 		}
 	})
+}
+
+// retryDelay is RetryDelay doubled for each consecutive failed converge, up to 8x (2 minutes by default). Every retry
+// of a start that the guard refuses costs a JIT config and its removal at GitHub, so a long wait for the memory budget
+// should not poll every 15 seconds. A new message from GitHub still converges at once, and success resets the delay.
+func (s *Scaler) retryDelay() time.Duration {
+	d := s.RetryDelay
+	if d <= 0 {
+		d = 15 * time.Second
+	}
+	return d << min(max(s.failStreak-1, 0), 3)
 }
 
 func (s *Scaler) startSlot(ctx context.Context, n int) (err error) {
