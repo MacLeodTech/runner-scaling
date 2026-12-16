@@ -2,52 +2,149 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Runners</title>
 <style>
-:root{color-scheme:light dark;--bg:#f6f8fa;--card:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--ok:#1a7f37;--bad:#cf222e;--run:#9a6700;--q:#0969da;--idle:#8c959f}
-@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--mut:#8b949e;--line:#30363d;--ok:#3fb950;--bad:#f85149;--run:#d29922;--q:#58a6ff;--idle:#6e7681}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
-header{display:flex;gap:12px;align-items:baseline;padding:16px 24px;border-bottom:1px solid var(--line);background:var(--card)}
-h1{font-size:18px;margin:0}header span{color:var(--mut)}#dot{margin-left:auto;font-size:12px}
-main{max-width:1100px;margin:0 auto;padding:20px 24px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:20px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}.tile b{display:block;font-size:24px}.tile small{color:var(--mut)}
-section{background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:20px;overflow:hidden}
-section h2{font-size:13px;margin:0;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
-.row{display:grid;grid-template-columns:22px 1fr auto;gap:10px;padding:10px 14px;border-top:1px solid var(--line);align-items:center}.row:first-of-type{border-top:0}
-.t{font-weight:600}.m{color:var(--mut);font-size:12px}.r{text-align:right;color:var(--mut);font-size:12px;white-space:nowrap}
-.i{width:12px;height:12px;border-radius:50%;margin:auto}.success,.succeeded{background:var(--ok)}.failure,.failed{background:var(--bad)}.running{background:var(--run);animation:p 1.4s infinite}.queued{background:var(--q)}.idle,.cancelled,.canceled,.skipped,.abandoned{background:var(--idle)}.starting{background:var(--q);animation:p 1.4s infinite}
-@keyframes p{50%{opacity:.35}}.empty{padding:16px 14px;color:var(--mut)}.err{background:var(--bad);color:#fff;padding:8px 24px;display:none}
-input,select,button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
-button{cursor:pointer;background:var(--card)}button.pri{background:var(--q);border-color:var(--q);color:#fff}button.dng{color:var(--bad)}button:disabled{opacity:.5}
-.card{max-width:380px;margin:12vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:22px}
-.card h2{margin:0 0 6px;font-size:18px;text-transform:none;letter-spacing:0;color:var(--fg);padding:0;border:0}.card p{color:var(--mut);margin:0 0 14px}
-.card label{display:block;margin:10px 0 4px;color:var(--mut);font-size:12px}.card input{width:100%}.card button{margin-top:16px;width:100%}
-.msg{margin-top:12px;color:var(--bad);min-height:1.2em}.good{color:var(--ok)}
-.bar{margin-left:auto;display:flex;gap:8px;align-items:center}.bar #dot{margin:0 8px 0 0}header .bar button{padding:3px 10px;font-size:12px}
-.srow{display:grid;grid-template-columns:1fr auto;gap:10px;padding:10px 14px;border-top:1px solid var(--line);align-items:center}
-.arow{display:grid;grid-template-columns:150px 150px 1fr;gap:10px;padding:6px 14px;border-top:1px solid var(--line);font-size:13px}.arow.bad b{color:var(--bad)}
-.urow{display:grid;grid-template-columns:1fr 80px auto;gap:10px;padding:10px 14px;border-top:1px solid var(--line);align-items:center}
-.add{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--line);flex-wrap:wrap}.add input{flex:1;min-width:140px}
-.secret{margin:12px 14px;padding:12px;border:1px dashed var(--run);border-radius:6px}.secret code{font-size:16px;user-select:all}.hide{display:none}
-code{font:12px ui-monospace,monospace;background:var(--bg);padding:1px 5px;border-radius:4px}
-.bar2{height:4px;background:var(--line);border-radius:2px;margin:5px 0 2px;overflow:hidden}.bar2 i{display:block;height:100%;background:var(--run)}
-.warn{color:var(--bad);font-weight:600}details.st{margin-top:4px}details.st summary{cursor:pointer;color:var(--mut);font-size:12px}
-.stp{display:grid;grid-template-columns:18px 1fr auto;gap:6px;font-size:12px;padding:1px 0}.stp.cur{font-weight:600}.stp.failure{color:var(--bad)}.stp.skipped{color:var(--mut)}
-pre.lg{margin:6px 0 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font:11px/1.35 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto}
+:root{color-scheme:light dark;
+--ground:#e8edf1;--panel:#f7f9fa;--sunk:#edf1f4;--ink:#14202b;--mute:#566675;--rule:#cdd6dd;
+--run:#1f4fd8;--run-soft:#dbe4fb;--ok:#14804a;--bad:#c42b3a;--wait:#a85d00;--wait-soft:#f6e6cf;--idle:#74848f;
+--mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Menlo,Consolas,monospace;
+--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif}
+@media(prefers-color-scheme:dark){:root{
+--ground:#0e161e;--panel:#15202a;--sunk:#101a23;--ink:#e4ecf2;--mute:#8fa1b0;--rule:#26343f;
+--run:#7499ff;--run-soft:#1b2a4d;--ok:#4cc38a;--bad:#ff7b86;--wait:#e8a24a;--wait-soft:#3a2b14;--idle:#6b7c8a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration-color:var(--rule);text-underline-offset:3px}a:hover{text-decoration-color:currentColor}
+:focus-visible{outline:2px solid var(--run);outline-offset:2px;border-radius:4px}
+b{font-weight:650}
+code{font:12px var(--mono);background:var(--sunk);padding:1px 5px;border-radius:4px}
+.hide{display:none!important}.m{color:var(--mute);font-size:12px}.warn{color:var(--bad);font-weight:600}
+
+/* masthead */
+header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:14px clamp(16px,4vw,32px)}
+.brand{display:flex;align-items:center;gap:10px}.brand svg{width:22px;height:22px;flex:none}
+h1{font-size:15px;font-weight:650;margin:0;letter-spacing:.01em}
+#sub{color:var(--mute);font:12px var(--mono)}
+.bar{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+#dot{font-size:12px;color:var(--mute);display:inline-flex;align-items:center;gap:6px}
+#dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--idle)}
+#dot.live::before{background:var(--ok)}#dot.off::before{background:var(--bad)}
+#who{color:var(--mute);font-size:12px}
+button,input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:7px 11px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--mute)}button:disabled{opacity:.5;cursor:default}
+header .bar button{background:none;border-color:transparent;padding:3px 8px;font-size:12px;color:var(--mute)}
+header .bar button:hover{color:var(--ink);border-color:var(--rule)}
+button.pri{background:var(--run);border-color:var(--run);color:#fff;font-weight:600}
+@media(prefers-color-scheme:dark){button.pri{color:#0e161e}}
+button.dng{color:var(--bad)}
+.err{display:none;background:var(--bad);color:#fff;padding:8px clamp(16px,4vw,32px);font-size:13px}
+@media(prefers-color-scheme:dark){.err{color:#0e161e}}
+
+main{max-width:1180px;margin:0 auto;padding:6px clamp(16px,4vw,32px) 48px}
+
+/* the lead: one sentence that says whether anything needs attention */
+.lead{margin:10px 0 4px}
+.lead p{margin:0;font-size:clamp(22px,3.2vw,30px);line-height:1.2;font-weight:560;letter-spacing:-.01em;max-width:30ch}
+.lead p.attn{color:var(--wait)}
+.facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin:10px 0 26px;color:var(--mute);font-size:12.5px}
+.facts b{color:var(--ink);font-variant-numeric:tabular-nums;margin-right:4px}
+
+/* bays */
+.pool{margin:0 0 26px}
+.pool>h2{display:flex;align-items:baseline;gap:10px;font-size:14px;font-weight:650;margin:0 0 10px}
+.pool>h2 span{color:var(--mute);font-weight:400;font-size:12.5px}
+.rack{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+.bay{position:relative;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:14px 16px 18px;min-height:132px;overflow:hidden}
+.bay.free{background:none;border-style:dashed;min-height:132px;color:var(--mute)}
+.bay.running{border-color:color-mix(in srgb,var(--run) 45%,var(--rule))}
+.bay.stalled{border-color:var(--wait)}
+.bay.failed{border-color:var(--bad)}
+.bh{display:flex;align-items:center;gap:10px}
+.num{font-size:34px;line-height:1;font-weight:250;font-variant-numeric:tabular-nums;letter-spacing:-.02em;min-width:1.1ch}
+.free .num{opacity:.45}
+.st{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--mute)}
+.bay.running .st{color:var(--run)}.bay.failed .st{color:var(--bad)}.bay.stalled .st{color:var(--wait)}
+.usage{margin-left:auto;text-align:right;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;line-height:1.35}
+.usage b{color:var(--ink)}
+.meter{display:block;width:64px;height:3px;background:var(--rule);border-radius:2px;margin:3px 0 0 auto;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--run)}
+.jt{margin:12px 0 2px;font-weight:600;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.jr{font-size:12.5px;color:var(--mute)}
+.meta{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;color:var(--mute);margin-top:3px}
+.meta b{color:var(--ink);font-weight:600}
+.note{margin-top:6px;padding:5px 8px;border-radius:6px;background:var(--wait-soft);color:var(--wait);font-size:12px}
+.step{margin-top:8px;font-size:12px;color:var(--mute)}.step b{color:var(--ink)}
+.rail{position:absolute;left:0;right:0;bottom:0;height:4px;background:var(--sunk)}
+.rail i{display:block;height:100%;background:var(--run);transition:width .6s ease}
+.stalled .rail i{background:repeating-linear-gradient(135deg,var(--wait) 0 6px,transparent 6px 12px)}
+.rail.sweep i{width:30%!important;animation:sweep 1.6s ease-in-out infinite;transition:none}
+@keyframes sweep{0%{margin-left:-30%}100%{margin-left:100%}}
+
+/* state marks: a shape and a color, so state never rests on color alone */
+.ic{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;font-size:10px;line-height:1;flex:none;color:var(--idle)}
+.ic.running,.ic.starting{color:var(--run)}.ic.success,.ic.succeeded{color:var(--ok)}.ic.failure,.ic.failed{color:var(--bad)}
+.ic.queued{color:var(--wait)}.ic.idle{color:var(--ok)}
+.ic.running{animation:beat 2.2s ease-in-out infinite}
+@keyframes beat{50%{opacity:.45}}
+
+/* panels and rows */
+.cols{display:grid;gap:26px;grid-template-columns:1fr}
+@media(min-width:1000px){.cols{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+section{margin:0 0 26px}
+section>h2{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:650;margin:0 0 8px}
+section>h2 .m{font-weight:400}
+.sheet{background:var(--panel);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.row{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:12px;padding:11px 14px;border-top:1px solid var(--rule);align-items:start}
+.row:first-child{border-top:0}
+.row .ic{margin-top:2px}
+.t{font-weight:600;overflow-wrap:anywhere}.r{text-align:right;color:var(--mute);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.empty{padding:18px 14px;color:var(--mute)}
+.pools{display:inline-block;font-size:11px;color:var(--mute);border:1px solid var(--rule);border-radius:4px;padding:0 5px;margin-left:6px;font-weight:400}
+.history{display:flex;gap:2px;align-items:flex-end;height:20px;margin:0 0 10px}
+.history i{flex:1;max-width:8px;min-width:3px;height:100%;border-radius:2px;background:var(--idle);opacity:.55}
+.history i.success,.history i.succeeded{background:var(--ok);opacity:.8}.history i.failure,.history i.failed{background:var(--bad);opacity:1}
+
+/* steps */
+details.st2{margin-top:6px}details.st2 summary{cursor:pointer;color:var(--mute);font-size:12px}
+.stp{display:grid;grid-template-columns:16px 1fr auto;gap:6px;font-size:12px;padding:1px 0}.stp.cur{font-weight:600}.stp.failure{color:var(--bad)}.stp.skipped{color:var(--mute)}
+pre.lg{margin:6px 0 0;padding:8px;background:var(--sunk);border:1px solid var(--rule);border-radius:6px;font:11px/1.4 var(--mono);white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto}
+
+/* sign-in card */
+.card{max-width:380px;margin:14vh auto 0;background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:26px}
+.card .brand{margin-bottom:14px}
+.card h2{margin:0 0 4px;font-size:20px;font-weight:600}.card p{color:var(--mute);margin:0 0 14px}
+.card label{display:block;margin:12px 0 4px;color:var(--mute);font-size:12px}.card input{width:100%}.card button{margin-top:18px;width:100%}
+.card a.pri{display:block;text-align:center;margin-top:10px;padding:8px;border-radius:6px;background:var(--run);color:#fff;text-decoration:none;font-weight:600}
+.msg{margin-top:12px;color:var(--bad);min-height:1.2em}
+
+/* account panels */
+.srow,.urow,.arow{padding:10px 14px;border-top:1px solid var(--rule);align-items:center}
+.sheet>div:first-child.srow,.sheet>div:first-child.urow,.sheet>div:first-child.arow{border-top:0}
+.srow{display:grid;grid-template-columns:1fr auto;gap:10px}
+.urow{display:grid;grid-template-columns:1fr 80px auto;gap:10px}
+.arow{display:grid;grid-template-columns:150px 150px 1fr;gap:10px;font-size:13px}.arow.bad b{color:var(--bad)}
+.add{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--rule);flex-wrap:wrap}.add input{flex:1;min-width:140px}
+.secret{margin:12px 14px;padding:12px;border:1px dashed var(--wait);border-radius:6px}.secret code{font-size:16px;user-select:all}
+@media(max-width:640px){.urow,.arow{grid-template-columns:1fr}.row{grid-template-columns:18px minmax(0,1fr)}.row .r{grid-column:2;text-align:left}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rail.sweep i{width:100%!important;opacity:.4}}
 </style></head><body>
-<div class="err" id="err"></div>
+<div class="err" id="err" role="alert"></div>
 <div id="auth" class="hide"></div>
 <div id="app" class="hide">
-<header><h1 id="title">Runners</h1><span id="sub"></span><div class="bar"><span id="dot"></span><span id="who"></span><button id="bUsers" class="hide" onclick="showUsers()">Users</button><button id="bSess" class="hide" onclick="showSessions()">Sessions</button><button id="bAudit" class="hide" onclick="showAudit()">Audit</button><button id="bPw" class="hide" onclick="showChange(false)">Password</button><button id="bOut" class="hide" onclick="logout()">Log out</button></div></header>
+<header>
+<div class="brand"><svg viewBox="0 0 22 22" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="8" rx="2" fill="var(--run)"/><rect x="12.5" y="1.5" width="8" height="8" rx="2" fill="none" stroke="var(--idle)" stroke-width="1.5" stroke-dasharray="3 2"/><rect x="1.5" y="12.5" width="8" height="8" rx="2" fill="none" stroke="var(--idle)" stroke-width="1.5" stroke-dasharray="3 2"/><rect x="12.5" y="12.5" width="8" height="8" rx="2" fill="none" stroke="var(--idle)" stroke-width="1.5" stroke-dasharray="3 2"/></svg><h1 id="title">Runners</h1><span id="sub"></span></div>
+<div class="bar"><span id="dot" role="status">connecting</span><span id="who"></span><button id="bUsers" class="hide" onclick="showUsers()">Users</button><button id="bSess" class="hide" onclick="showSessions()">Sessions</button><button id="bAudit" class="hide" onclick="showAudit()">Audit</button><button id="bPw" class="hide" onclick="showChange(false)">Password</button><button id="bOut" class="hide" onclick="logout()">Log out</button></div></header>
 <main>
-<section id="users" class="hide"><h2>Users</h2><div id="ulist"></div><div class="add"><input id="nu" placeholder="new username" autocomplete="off" maxlength="32"><select id="nr"><option value="user">user</option><option value="admin">admin</option></select><button class="pri" onclick="addUser()">Add user</button></div><div id="secret"></div><div class="msg" id="umsg" style="padding:0 14px 10px"></div></section>
-<section id="sessions" class="hide"><h2>Sessions</h2><div id="slist"></div><div class="msg" id="smsg" style="padding:0 14px 10px"></div></section>
-<section id="audit" class="hide"><h2>Audit log</h2><div id="alist"></div><div class="msg" id="amsg2" style="padding:0 14px 10px"></div></section>
-<div class="tiles" id="tiles"></div>
-<div class="m" id="gh" style="margin:-8px 0 16px"></div>
-<section><h2>Runners</h2><div id="slots"></div></section>
-<section id="orph" class="hide"><h2>Running (no runner slot)</h2><div id="running"></div></section>
-<section><h2>Queued</h2><div id="queued"></div></section>
-<section><h2>Recent jobs</h2><div id="recent"></div></section>
+<section id="users" class="hide"><h2>Users</h2><div class="sheet"><div id="ulist"></div><div class="add"><input id="nu" placeholder="new username" aria-label="New username" autocomplete="off" maxlength="32"><select id="nr" aria-label="Role"><option value="user">user</option><option value="admin">admin</option></select><button class="pri" onclick="addUser()">Add user</button></div><div id="secret"></div><div class="msg" id="umsg" style="padding:0 14px 10px"></div></div></section>
+<section id="sessions" class="hide"><h2>Sessions</h2><div class="sheet"><div id="slist"></div><div class="msg" id="smsg" style="padding:0 14px 10px"></div></div></section>
+<section id="audit" class="hide"><h2>Audit log</h2><div class="sheet"><div id="alist"></div><div class="msg" id="amsg2" style="padding:0 14px 10px"></div></div></section>
+<div class="lead" id="lead"></div>
+<div class="facts" id="tiles"></div>
+<div id="slots"></div>
+<section id="orph" class="hide"><h2>Running without a runner slot</h2><div class="sheet" id="running"></div></section>
+<div class="cols">
+<section><h2>Waiting for a runner <span class="m" id="qn"></span></h2><div class="sheet" id="queued"></div></section>
+<section><h2>Recent jobs</h2><div class="history" id="hist" aria-hidden="true"></div><div class="sheet" id="recent"></div></section>
+</div>
+<div class="m" id="gh"></div>
 </main></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -55,17 +152,22 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 let off=0;
 const dur=ms=>{ms=Math.max(0,Math.round(ms/1000));const m=Math.floor(ms/60),s=ms%60,h=Math.floor(m/60);return h?`${h}h ${m%60}m`:m?`${m}m ${s}s`:`${s}s`};
 const bytes=n=>{n=n||0;const u=['B','KiB','MiB','GiB','TiB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return (i?n.toFixed(n<10?1:0):n)+' '+u[i]};
-const usage=x=>x&&x.stats?`<span title="CPU, memory (runner + dind), processes">CPU <b>${x.stats.cpu_percent.toFixed(0)}%</b> · mem <b>${bytes(x.stats.mem_bytes)}</b> · ${x.stats.pids} procs</span><br><span title="since the containers started">net ↓${bytes(x.stats.net_rx_bytes)} ↑${bytes(x.stats.net_tx_bytes)} · disk r ${bytes(x.stats.blk_read_bytes)} w ${bytes(x.stats.blk_write_bytes)}</span>`:'';
+const usage=x=>{if(!x||!x.stats)return '';const s=x.stats;
+ return `<div class="usage" title="${esc(`processes ${s.pids} · network in ${bytes(s.net_rx_bytes)} out ${bytes(s.net_tx_bytes)} · disk read ${bytes(s.blk_read_bytes)} written ${bytes(s.blk_write_bytes)} (since the containers started)`)}"><div>CPU <b>${s.cpu_percent.toFixed(0)}%</b></div><span class="meter"><i style="width:${Math.min(100,s.cpu_percent)}%"></i></span><div style="margin-top:4px">Memory <b>${bytes(s.mem_bytes)}</b></div></div>`};
 const ago=t=>t&&t>'1971'?dur(Date.now()+off-Date.parse(t))+' ago':'';
+const since=t=>dur(Date.now()+off-Date.parse(t));
 const jtitle=j=>`${j.run_id&&/^[\w.-]+\/[\w.-]+$/.test(j.repo)?`<a href="https://github.com/${esc(j.repo)}/actions/runs/${encodeURIComponent(j.run_id)}" target="_blank" rel="noopener noreferrer" title="Open this run on GitHub">${esc(j.name)} ↗</a>`:esc(j.name)}`;
-const job=(j,right,u)=>`<div class="row"><div class="i ${esc(j.state)}" title="${esc(j.state)}"></div><div><div class="t">${jtitle(j)}</div><div class="m">${esc(j.repo)} · <code>${esc(j.workflow)}</code> · ${esc(j.event)}${j.ref?' · '+esc(j.ref.replace('refs/heads/','')):''}${j.runner?' · '+esc(j.runner):''}${j.pool?' · <b>'+esc(j.pool)+'</b>':''}</div>${j.stalled?'<div class="warn">⚠ possibly stalled: '+esc(j.stall_note)+'</div>':''}${who(j)?'<div class="m">'+who(j)+'</div>':''}${prog(j)}${u?'<div class="m">'+u+'</div>':''}${steps(j)}</div><div class="r">${right}</div></div>`;
-const list=(id,items,f)=>$(id).innerHTML=items.length?items.map(f).join(''):'<div class="empty">Nothing here.</div>';
+const glyph={success:'✓',succeeded:'✓',failure:'✗',failed:'✗',cancelled:'■',canceled:'■',skipped:'–',abandoned:'–',running:'▶',starting:'▶',queued:'…',idle:'✓'};
+const ic=(state,label)=>`<span class="ic ${esc(state)}" title="${esc(label||state)}" aria-label="${esc(label||state)}">${glyph[state]||'·'}</span>`;
+const meta=j=>`<div class="meta"><span>${esc(j.repo)}</span><span><code>${esc(j.workflow)}</code></span><span>${esc(j.event)}</span>${who(j)}${j.pool?'<span><b>'+esc(j.pool)+'</b></span>':''}${j.runner?'<span>'+esc(j.runner)+'</span>':''}</div>`;
+const job=(j,right)=>`<div class="row">${ic(j.state)}<div><div class="t">${jtitle(j)}</div>${meta(j)}${j.stalled?'<div class="note">Possibly stalled: '+esc(j.stall_note)+'</div>':''}${progText(j)}${steps(j)}</div><div class="r">${right}</div></div>`;
+const list=(id,items,f,none)=>$(id).innerHTML=items.length?items.map(f).join(''):'<div class="empty">'+none+'</div>';
 function merge(r){
- const pools=[r,...(r.peers||[])],m={name:r.name,version:r.version,now:r.now,max_slots:0,slots:[],queued:[],running:[],recent:[],stats:{},guard_error:'',pools:pools.length};
+ const pools=[r,...(r.peers||[])],m={name:r.name,version:r.version,now:r.now,max_slots:0,slots:[],queued:[],running:[],recent:[],stats:{},guard_error:'',poolInfo:[]};
  for(const p of pools){
   if(p.peer_error)m.guard_error+=(m.guard_error?'; ':'')+p.peer_error;
   else if(p.guard_error)m.guard_error+=(m.guard_error?'; ':'')+p.name+': '+p.guard_error;
-  m.max_slots+=p.max_slots||0;
+  m.max_slots+=p.max_slots||0;m.poolInfo.push({name:pools.length>1?p.name:'',max:p.max_slots||0});
   const tag=x=>({...x,pool:pools.length>1?p.name:''});
   m.slots.push(...(p.slots||[]).map(tag));m.queued.push(...(p.queued||[]).map(tag));m.running.push(...(p.running||[]).map(tag));m.recent.push(...(p.recent||[]).map(tag));
   for(const k in p.stats||{})m.stats[k]=(m.stats[k]||0)+p.stats[k];
@@ -80,57 +182,85 @@ const openK=new Set();function tg(e){e.open?openK.add(e.dataset.k):openK.delete(
 const jkey=j=>[j.repo,j.run_id,j.name,j.runner||''].join('|');
 const sdur=(a,b)=>a&&b&&a>'1971'&&b>'1971'?dur(Date.parse(b)-Date.parse(a)):'';
 const sicon=x=>x.status==='in_progress'?'▶':x.conclusion==='success'?'✓':x.conclusion==='failure'?'✗':x.conclusion==='skipped'?'–':x.conclusion==='cancelled'?'■':'·';
-function prog(j){const d=j.detail;if(!d||!d.step)return '';const pct=d.steps_total?Math.round(100*(d.step_number-1)/d.steps_total):0;
- return `<div class="m">step <b>${d.step_number}/${d.steps_total}</b> · ${esc(d.step)} · ${dur(Date.now()+off-Date.parse(d.step_started))}</div><div class="bar2"><i style="width:${pct}%"></i></div>`}
+const pctOf=j=>{const d=j.detail;return d&&d.step&&d.steps_total?Math.round(100*(d.step_number-1)/d.steps_total):null};
+function progText(j){const d=j.detail;if(!d||!d.step)return '';
+ return `<div class="step">Step <b>${d.step_number} of ${d.steps_total}</b>, ${esc(d.step)} (${dur(Date.now()+off-Date.parse(d.step_started))})</div>`}
 function steps(j){const d=j.detail;if(!d||!d.steps||!d.steps.length)return '';const k=jkey(j);
- const fin=j.state!=='running'&&j.state!=='queued';
- return `<details class="st" data-k="${esc(k)}" ${openK.has(k)?'open':''} ontoggle="tg(this)"><summary>${d.steps.length} steps${d.failed_step?' · failed: '+esc(d.failed_step):''}${d.attempt>1?' · attempt '+d.attempt:''}</summary>`+
+ return `<details class="st2" data-k="${esc(k)}" ${openK.has(k)?'open':''} ontoggle="tg(this)"><summary>${d.steps.length} steps${d.failed_step?', failed at '+esc(d.failed_step):''}${d.attempt>1?', attempt '+d.attempt:''}</summary>`+
   d.steps.map(x=>`<div class="stp ${x.status==='in_progress'?'cur':''} ${esc(x.conclusion)}"><span>${sicon(x)}</span><span>${esc(x.name)}</span><span class="m">${x.status==='in_progress'?dur(Date.now()+off-Date.parse(x.started)):sdur(x.started,x.completed)}</span></div>`).join('')+
   (d.log_tail&&d.log_tail.length?`<pre class="lg">${esc(d.log_tail.join('\n'))}</pre>`:'')+'</details>'}
 function who(j){const d=j.detail||{};const ref=(j.ref||'').replace('refs/heads/','');const pr=/^refs\/pull\/(\d+)/.exec(j.ref||'');
- const bits=[];if(pr)bits.push('PR #'+pr[1]);else if(ref)bits.push(esc(ref));
- if(d.title)bits.push('“'+esc(d.title.split('\n')[0].slice(0,80))+'”');if(d.actor)bits.push('by '+esc(d.actor));if(d.sha)bits.push('<code>'+esc(d.sha.slice(0,7))+'</code>');
- return bits.join(' · ')}
+ const bits=[];if(pr)bits.push('<span>PR #'+pr[1]+'</span>');else if(ref)bits.push('<span>'+esc(ref)+'</span>');
+ if(d.title)bits.push('<span>“'+esc(d.title.split('\n')[0].slice(0,80))+'”</span>');if(d.actor)bits.push('<span>by '+esc(d.actor)+'</span>');if(d.sha)bits.push('<span><code>'+esc(d.sha.slice(0,7))+'</code></span>');
+ return bits.join('')}
 function ghline(s){const g=[s,...(s.peers||[])].filter(p=>p&&p.github);if(!g.length)return '';
- return g.map(p=>{const x=p.github;return x.error?`<span class="warn">GitHub job detail: ${esc(x.error)}</span>`:`GitHub job detail on · API ${x.rate_remaining}/${x.rate_limit} left`}).filter((v,i,a)=>a.indexOf(v)===i).join(' · ')}
+ return g.map(p=>{const x=p.github;return x.error?`<span class="warn">GitHub job detail: ${esc(x.error)}</span>`:`Job detail from GitHub is on, ${x.rate_remaining} of ${x.rate_limit} API calls left`}).filter((v,i,a)=>a.indexOf(v)===i).join('. ')}
+
+// one bay per slot; free capacity shows as dashed bays so how full the pool is can be read at a glance
+function bay(x,j){
+ const state=x.starting?'starting':j?'running':x.runner_state==='running'?'idle':'failed';
+ const label={starting:'Starting',running:'Running',idle:'Ready for a job',failed:'Not running'}[state];
+ const stalled=j&&j.stalled,pct=j?pctOf(j):null;
+ const rail=state==='starting'?'<div class="rail sweep"><i></i></div>':j?`<div class="rail ${pct===null?'sweep':''}"><i style="width:${pct||0}%"></i></div>`:'';
+ const body=j?`<div class="jt">${jtitle(j)}</div><div class="jr">${esc(j.repo)}</div><div class="meta"><span><code>${esc(j.workflow)}</code></span><span>${esc(j.event)}</span>${who(j)}</div>${stalled?'<div class="note">Possibly stalled: '+esc(j.stall_note)+'</div>':''}${progText(j)||'<div class="step">Running for <b>'+since(j.started||j.queued)+'</b></div>'}${steps(j)}`
+  :`<div class="jt" style="font-weight:500;color:var(--mute)">${state==='starting'?'Registering with GitHub':state==='idle'?'Waiting for a job':'The runner container is not running'}</div>`;
+ return `<article class="bay ${state}${stalled?' stalled':''}"><div class="bh"><span class="num">${x.slot}</span><span class="st">${ic(state,label)}${label}</span>${usage(x)}</div>${body}<div class="m" style="margin-top:8px">${esc(x.runner_name||'')}${x.dind_state?' with dind '+esc(x.dind_state):''}</div>${rail}</article>`}
+function rack(s,byJob){
+ return s.poolInfo.map(p=>{
+  const mine=s.slots.filter(x=>(x.pool||'')===p.name).sort((a,b)=>a.slot-b.slot);
+  const have=new Set(mine.map(x=>x.slot));const cells=mine.map(x=>[x.slot,bay(x,byJob[x.runner_name])]);
+  const total=Math.max(p.max,mine.length,0);
+  for(let n=1,added=0;n<=total+mine.length&&mine.length+added<total;n++)if(!have.has(n)){cells.push([n,`<div class="bay free"><div class="bh"><span class="num">${n}</span><span class="st">Free</span></div></div>`]);added++}
+  cells.sort((a,b)=>a[0]-b[0]);
+  const busyN=mine.length;
+  return `<div class="pool"><h2>${p.name?esc(p.name):'Runners'}<span>${busyN} of ${total} in use</span></h2><div class="rack">${cells.map(c=>c[1]).join('')}</div></div>`}).join('')}
+function lead(s,orphans){
+ const run=s.running.length,q=s.queued.length,stalled=s.running.filter(j=>j.stalled).length;
+ if(stalled)return `<p class="attn">${stalled===1?'1 job may be stalled.':stalled+' jobs may be stalled.'}</p>`;
+ if(!run&&!q)return '<p>All quiet. A runner starts when a job is queued.</p>';
+ const parts=[];if(run)parts.push(run+' running');if(q)parts.push(q+' waiting');
+ const full=q&&s.slots.length>=s.max_slots&&s.max_slots>0;
+ return `<p>${parts.join(', ')}.${full?' Every runner is busy.':''}</p>`}
 async function tick(){
  try{
   const r=await fetch('api/state'+location.search,{cache:'no-store'});if(r.status===401){boot();return}if(!r.ok)throw new Error(r.status);
   const raw=await r.json();const s=merge(raw);off=Date.parse(s.now)-Date.now();
   $('err').style.display=s.guard_error?'block':'none';$('err').textContent=s.guard_error||'';
   $('title').textContent=s.name||'Runners';$('sub').textContent='v'+s.version;
+  document.title=(s.running.length?'('+s.running.length+') ':'')+(s.name||'Runners');
   const st=s.stats||{};
   let cpu=0,mem=0;const byRunner={};
   for(const x of s.slots){if(x.stats){cpu+=x.stats.cpu_percent;mem+=x.stats.mem_bytes}if(x.runner_name)byRunner[x.runner_name]=x}
-  $('tiles').innerHTML=[['Running',s.running.length],['Queued',s.queued.length],['Runners',`${s.slots.length} / ${s.max_slots}`],['Idle runners',st.idle_runners??0],['Registered',st.registered_runners??0],['CPU',(cpu/100).toFixed(2)+' cores'],['Memory',bytes(mem)]].map(([k,v])=>`<div class="tile"><b>${v}</b><small>${k}</small></div>`).join('');
-  const busy=new Set(s.running.map(j=>j.runner));
   const byJob={};for(const j of s.running)if(j.runner)byJob[j.runner]=j;
-  $('gh').innerHTML=ghline(raw);
-  list('slots',s.slots,x=>{const j=byJob[x.runner_name];const state=x.starting?'starting':j?'running':x.runner_state==='running'?'idle':'failed';
-   const what=j?`<div class="t" style="font-weight:500">${esc(j.repo)} · ${jtitle(j)}${j.stalled?' <span class="warn">⚠ stalled</span>':''}</div><div class="m"><code>${esc(j.workflow)}</code> · ${esc(j.event)}${who(j)?' · '+who(j):''}</div>${j.stalled?'<div class="warn">'+esc(j.stall_note)+'</div>':''}${prog(j)||'<div class="m">running '+dur(Date.now()+off-Date.parse(j.started||j.queued))+'</div>'}${steps(j)}`:'';
-   return `<div class="row"><div class="i ${state}"></div><div><div class="t">${x.pool?esc(x.pool)+' ':''}slot ${x.slot} <span class="m">${state}</span></div>${what}<div class="m">${esc(x.runner_name||'starting…')}${x.dind_state?' · dind '+esc(x.dind_state):''}</div></div><div class="r">${usage(x)}</div></div>`});
   const slotted=new Set(s.slots.map(x=>x.runner_name).filter(Boolean));
   const orphans=s.running.filter(j=>!j.runner||!slotted.has(j.runner));
+  $('lead').innerHTML=lead(s,orphans);
+  $('tiles').innerHTML=[[(cpu/100).toFixed(2),'cores in use'],[bytes(mem),'memory'],[st.registered_runners??0,'registered with GitHub'],[st.idle_runners??0,'idle']].map(([v,k])=>`<span><b>${v}</b>${k}</span>`).join('');
+  $('gh').innerHTML=ghline(raw);
+  $('slots').innerHTML=rack(s,byJob);
   $('orph').classList.toggle('hide',!orphans.length);
-  list('running',orphans,j=>job(j,'running '+dur(Date.now()+off-Date.parse(j.started||j.queued)),usage(byRunner[j.runner])));
-  list('queued',s.queued,j=>job(j,'waiting '+dur(Date.now()+off-Date.parse(j.queued))));
-  list('recent',s.recent,j=>job(j,esc(j.state)+(j.started&&j.finished?' in '+dur(Date.parse(j.finished)-Date.parse(j.started)):'')+'<br>'+ago(j.finished)));
-  $('dot').textContent='● live';$('dot').style.color='var(--ok)';
- }catch(e){$('dot').textContent='● offline';$('dot').style.color='var(--bad)'}
+  list('running',orphans,j=>job(j,'running '+since(j.started||j.queued)+(byRunner[j.runner]&&byRunner[j.runner].stats?'<br>'+byRunner[j.runner].stats.cpu_percent.toFixed(0)+'% CPU, '+bytes(byRunner[j.runner].stats.mem_bytes):'')),'');
+  $('qn').textContent=s.queued.length?s.queued.length+' queued':'';
+  list('queued',s.queued,j=>job(j,'waiting '+since(j.queued)),'Nothing is waiting. Queued jobs appear here until a runner is free.');
+  $('hist').innerHTML=s.recent.slice(0,40).reverse().map(j=>`<i class="${esc(j.state)}" title="${esc(j.name+': '+j.state)}"></i>`).join('');
+  list('recent',s.recent,j=>job(j,esc(j.state)+(j.started&&j.finished?' in '+dur(Date.parse(j.finished)-Date.parse(j.started)):'')+'<br>'+ago(j.finished)),'No finished jobs yet.');
+  $('dot').textContent='live';$('dot').className='live';
+ }catch(e){$('dot').textContent='offline';$('dot').className='off'}
 }
 
 async function api(path,body){const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
  let j={};try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,j}}
 let timer=null,me=null,manual=false;
 function show(app){$('app').classList.toggle('hide',!app);$('auth').classList.toggle('hide',app)}
+const mark='<div class="brand"><svg viewBox="0 0 22 22" aria-hidden="true" style="width:22px;height:22px"><rect x="1.5" y="1.5" width="8" height="8" rx="2" fill="var(--run)"/><rect x="12.5" y="1.5" width="8" height="8" rx="2" fill="none" stroke="var(--idle)" stroke-width="1.5" stroke-dasharray="3 2"/><rect x="1.5" y="12.5" width="8" height="8" rx="2" fill="none" stroke="var(--idle)" stroke-width="1.5" stroke-dasharray="3 2"/><rect x="12.5" y="12.5" width="8" height="8" rx="2" fill="none" stroke="var(--idle)" stroke-width="1.5" stroke-dasharray="3 2"/></svg></div>';
 function card(h,p,fields,btn,fn){
- $('auth').innerHTML=`<div class="card"><h2>${h}</h2><p>${p}</p>${fields.map(([id,l,t,ac])=>`<label for="${id}">${l}</label><input id="${id}" type="${t}" autocomplete="${ac}">`).join('')}<button class="pri" id="go">${btn}</button><div class="msg" id="amsg"></div></div>`;
+ $('auth').innerHTML=`<div class="card">${mark}<h2>${h}</h2><p>${p}</p>${fields.map(([id,l,t,ac])=>`<label for="${id}">${l}</label><input id="${id}" type="${t}" autocomplete="${ac}">`).join('')}<button class="pri" id="go">${btn}</button><div class="msg" id="amsg" role="alert"></div></div>`;
  const run=async()=>{$('go').disabled=true;$('amsg').textContent='';try{await fn()}finally{$('go').disabled=false}};
  $('go').onclick=run;$('auth').querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter')run()});show(false);($('auth').querySelector('input')||{}).focus?.()}
 function showLogin(){clearInterval(timer);me=null;card('Runners','Log in to see the runners.',[['u','Username','text','username'],['p','Password','password','current-password']],'Log in',async()=>{
  const r=await api('api/login',{username:$('u').value,password:$('p').value});if(!r.ok){$('amsg').textContent=r.j.error||'login failed';$('p').value='';return}boot()});
  const e=new URLSearchParams(location.search).get('sso_error');if(e){$('amsg').textContent=e;history.replaceState(null,'',location.pathname)}
- api('api/auth/config').then(c=>{const o=c.ok&&c.j.oidc;if(!o)return;const a=document.createElement('a');a.className='pri';a.style.cssText='display:block;text-align:center;margin-top:10px;text-decoration:none';
+ api('api/auth/config').then(c=>{const o=c.ok&&c.j.oidc;if(!o)return;const a=document.createElement('a');a.className='pri';
   if(o.edge&&!e&&!manual&&location.protocol==='https:'){location.replace(o.edge);return}
   if(!o.edge&&!o.login)return;a.href=(o.edge&&!e)?o.edge:o.login;a.textContent=(o.edge&&!e)?'Continue with Edge SSO':'Sign in with '+o.name;$('go').after(a)})}
 function showChange(forced){clearInterval(timer);card('Change password',forced?'You are using a temporary password. Choose your own to continue.':'Choose a new password.',[['o','Current password','password','current-password'],['n','New password (8+ characters)','password','new-password'],['n2','New password again','password','new-password']],'Change password',async()=>{
@@ -149,15 +279,15 @@ const agentName=ua=>{ua=ua||'';const b=/Edg\//.test(ua)?'Edge':/Firefox\//.test(
 async function showSessions(){if(panel('sessions'))await loadSessions()}
 async function loadSessions(){$('smsg').textContent='';const r=await api('api/sessions');if(!r.ok){$('smsg').textContent=r.j.error||'failed';return}
  const admin=me&&me.role==='admin';
- $('slist').innerHTML=r.j.length?r.j.map(s=>`<div class="srow"><div><span class="t">${admin?esc(s.user)+' · ':''}${esc(agentName(s.agent))}</span>${s.current?' <span class="m">· this session</span>':''}<div class="m" title="${esc(s.agent)}">${esc(s.ip)}${s.fwd?' (forwarded for '+esc(s.fwd)+')':''} · signed in ${esc(when(s.created))} · last active ${esc(ago(s.last_seen)||'now')} · expires ${esc(when(s.expires))}</div></div><div><button class="dng" data-s="${esc(s.id)}">${s.current?'Log out':'Sign out'}</button></div></div>`).join(''):'<div class="empty">No sessions.</div>';
+ $('slist').innerHTML=r.j.length?r.j.map(s=>`<div class="srow"><div><span class="t">${admin?esc(s.user)+', ':''}${esc(agentName(s.agent))}</span>${s.current?' <span class="m">(this session)</span>':''}<div class="m" title="${esc(s.agent)}">${esc(s.ip)}${s.fwd?' (forwarded for '+esc(s.fwd)+')':''}. Signed in ${esc(when(s.created))}, last active ${esc(ago(s.last_seen)||'now')}, expires ${esc(when(s.expires))}</div></div><div><button class="dng" data-s="${esc(s.id)}">${s.current?'Log out':'Sign out'}</button></div></div>`).join(''):'<div class="empty">No sessions.</div>';
  $('slist').querySelectorAll('button[data-s]').forEach(b=>b.onclick=async()=>{const x=await api('api/sessions/'+encodeURIComponent(b.dataset.s)+'/revoke',{});
   if(!x.ok){$('smsg').textContent=x.j.error||'failed';return}boot()})}
 async function showAudit(){if(panel('audit'))await loadAudit()}
 async function loadAudit(){$('amsg2').textContent='';const r=await api('api/audit?n=200');if(!r.ok){$('amsg2').textContent=r.j.error||'failed';return}
  const names={login:'logged in',login_failed:'failed login',login_locked:'login refused (locked out)',logout:'logged out',password_changed:'changed password',password_change_failed:'wrong current password',user_created:'user created',password_reset:'password reset',user_deleted:'user deleted',session_revoked:'session ended'};
- $('alist').innerHTML=r.j.length?r.j.map(e=>`<div class="arow ${/failed|locked/.test(e.event)?'bad':''}"><div class="m">${esc(when(e.time))}</div><div><b>${esc(e.user||'-')}</b></div><div>${esc(names[e.event]||e.event)}${e.by?' by '+esc(e.by):''}${e.detail?' · '+esc(e.detail):''} <span class="m">${esc(e.ip||'')}${e.fwd?' (forwarded for '+esc(e.fwd)+')':''}</span></div></div>`).join(''):'<div class="empty">Nothing recorded yet.</div>'}
+ $('alist').innerHTML=r.j.length?r.j.map(e=>`<div class="arow ${/failed|locked/.test(e.event)?'bad':''}"><div class="m">${esc(when(e.time))}</div><div><b>${esc(e.user||'-')}</b></div><div>${esc(names[e.event]||e.event)}${e.by?' by '+esc(e.by):''}${e.detail?', '+esc(e.detail):''} <span class="m">${esc(e.ip||'')}${e.fwd?' (forwarded for '+esc(e.fwd)+')':''}</span></div></div>`).join(''):'<div class="empty">Nothing recorded yet.</div>'}
 async function loadUsers(){const r=await api('api/users');if(!r.ok){$('umsg').textContent=r.j.error||'failed';return}
- $('ulist').innerHTML=r.j.map(u=>`<div class="urow"><div><span class="t">${esc(u.name)}</span> <span class="m">${u.must_change?'· must change password':''}${u.last_login&&u.last_login>'1971'?' · last login '+ago(u.last_login):' · never logged in'}</span></div><div class="m">${esc(u.role)}</div><div><button data-r="${esc(u.name)}">Reset password</button> ${u.name===me.name?'':`<button class="dng" data-d="${esc(u.name)}">Delete</button>`}</div></div>`).join('');
+ $('ulist').innerHTML=r.j.map(u=>`<div class="urow"><div><span class="t">${esc(u.name)}</span> <span class="m">${u.must_change?'must change password. ':''}${u.last_login&&u.last_login>'1971'?'Last login '+ago(u.last_login):'Never logged in'}</span></div><div class="m">${esc(u.role)}</div><div><button data-r="${esc(u.name)}">Reset password</button> ${u.name===me.name?'':`<button class="dng" data-d="${esc(u.name)}">Delete</button>`}</div></div>`).join('');
  $('ulist').querySelectorAll('button[data-r]').forEach(b=>b.onclick=()=>userAct(b.dataset.r,'reset'));
  $('ulist').querySelectorAll('button[data-d]').forEach(b=>b.onclick=()=>{if(confirm('Delete '+b.dataset.d+'?'))userAct(b.dataset.d,'delete')})}
 function secret(name,pw){$('secret').innerHTML=`<div class="secret">Temporary password for <b>${esc(name)}</b> (shown once; they must change it at first login):<br><code>${esc(pw)}</code> <button onclick="navigator.clipboard.writeText('${esc(pw)}');this.textContent='Copied'">Copy</button></div>`}
