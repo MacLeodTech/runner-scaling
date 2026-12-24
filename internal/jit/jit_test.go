@@ -55,6 +55,15 @@ func TestValidateAccepts(t *testing.T) {
 	}
 }
 
+// Base64 key material may start with "//": that is not a URL.
+func TestValidateAcceptsBase64StartingWithSlashes(t *testing.T) {
+	f := good(t)
+	f[".credentials_rsaparams"] = strings.Replace(goodRSA, `"modulus":"AA=="`, `"modulus":"//8A"`, 1)
+	if err := Validate(build(t, f), expect); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNoTenantNamesTheServer(t *testing.T) {
 	e := expect
 	e.TenantURL = ""
@@ -99,6 +108,17 @@ func TestValidateRejects(t *testing.T) {
 		"path in file name": build(t, map[string]string{".runner": goodRunner, "../.credentials": goodCreds}),
 		"slash in name":     build(t, map[string]string{".runner": goodRunner, "sub/.credentials": goodCreds}),
 		"non-json file":     build(t, map[string]string{".runner": goodRunner, "extra": "plain text"}),
+		// .NET's Uri reads these as https://evil.example/, though they have no "://" of their own.
+		"backslash url":   with(".runner", "https://broker.actions.githubusercontent.com/", `https:\\\\evil.example/`),
+		"mixed slashes":   with(".runner", "https://broker.actions.githubusercontent.com/", `https:/\\evil.example/`),
+		"one slash":       with(".runner", "https://broker.actions.githubusercontent.com/", "https:/evil.example/"),
+		"no slash":        with(".runner", "https://broker.actions.githubusercontent.com/", "HTTPS:evil.example"),
+		"no scheme":       with(".runner", "https://broker.actions.githubusercontent.com/", "//evil.example/"),
+		"leading space":   with(".runner", "https://broker.actions.githubusercontent.com/", ` https:\\\\evil.example/`),
+		"backslash token": with(".credentials", "https://"+host+"/", `https:\\\\evil.example/`),
+		// The runner matches keys without case and the last one wins, so a second spelling could override a checked value.
+		"second agent name": with(".runner", `"AgentId":42`, `"AgentId":42,"agentName":"ci-2-ab12cd"`),
+		"second workfolder": with(".runner", `"AgentId":42`, `"AgentId":42,"workFolder":"/"`),
 		"too big":           strings.Repeat("A", MaxEncodedSize+4),
 	}
 	for name, enc := range cases {

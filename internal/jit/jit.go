@@ -11,7 +11,9 @@
 //
 //   - the config decodes and stays under a size limit,
 //   - .runner's ServerUrl is under the pinned tenant URL,
-//   - every URL anywhere in the config is https and either under the tenant URL or on a shared host (the broker),
+//   - every URL anywhere in the config is https and either under the tenant URL or on a shared host (the broker), and
+//     is written plainly: spellings that .NET would repair (https:\\host, https:/host, //host) are refused,
+//   - no object has two keys that differ only in case, since the runner matches keys without case,
 //   - every file name is a plain name (no path separators), since the runner writes the files by name,
 //   - .runner names the runner the scaler asked for, and its work folder is the one the guard mounts.
 package jit
@@ -22,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -163,12 +166,28 @@ func lookup(m map[string]any, key string) any {
 	return nil
 }
 
-// checkURLs walks a decoded JSON document and rejects any string that looks like a URL (has "://") unless it is
-// https and either under the tenant or on a shared host.
+// looseURL matches strings the runner's URL parser may read as http(s) even without a "://".
+var looseURL = regexp.MustCompile(`(?i)^\s*https?:`)
+
+// urlKey reports whether a key names a URL (ServerUrl, ServerUrlV2, AuthorizationUrl). Only there is a string without
+// a scheme suspicious: base64 key material may well start with "//".
+func urlKey(k string) bool { return strings.Contains(strings.ToLower(k), "url") }
+
+// checkURLs walks a decoded JSON document and rejects any string that looks like a URL (has "://", starts with http:
+// or https:, or sits under a key that names a URL) unless it is https and either under the tenant or on a shared host.
+// It also rejects objects with two keys that differ only in case.
 func checkURLs(v any, tenant tenantURL, shared []string, where string) error {
 	switch t := v.(type) {
 	case map[string]any:
+		seen := map[string]string{}
 		for _, k := range sortedKeys(t) {
+			if other, dup := seen[strings.ToLower(k)]; dup {
+				return fmt.Errorf("%s: keys %q and %q differ only in case", where, other, k)
+			}
+			seen[strings.ToLower(k)] = k
+			if s, ok := t[k].(string); ok && s != "" && urlKey(k) && !strings.Contains(s, "://") {
+				return fmt.Errorf("%s.%s: %q is not an https:// URL", where, k, s)
+			}
 			if err := checkURLs(t[k], tenant, shared, where+"."+k); err != nil {
 				return err
 			}
@@ -181,6 +200,9 @@ func checkURLs(v any, tenant tenantURL, shared []string, where string) error {
 		}
 	case string:
 		if !strings.Contains(t, "://") {
+			if looseURL.MatchString(t) {
+				return fmt.Errorf("%s: malformed URL %q", where, t)
+			}
 			return nil
 		}
 		u, err := url.Parse(t)

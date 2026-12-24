@@ -13,8 +13,8 @@ import (
 )
 
 // Pools is every pool one guard process runs. Each pool is a full Guard with its own prefix, slots, networks and
-// template; what they share is the process, the socket and the memory budget (which the Guards already compute from the
-// containers the daemon reports, so it needs no extra wiring).
+// template; what they share is the process, the socket and the memory budget. The budget is computed from the containers
+// the daemon reports plus the slots any pool has claimed but not filled yet, so admission is one step across all pools.
 type Pools struct {
 	list []*Guard
 	by   map[string]*Guard
@@ -31,6 +31,9 @@ func NewPools(cfgs []*Config, d Docker, log *slog.Logger) *Pools {
 		g := New(c, d, l)
 		p.list = append(p.list, g)
 		p.by[c.Key()] = g
+	}
+	for _, g := range p.list {
+		g.admitMu, g.pools = p.list[0].admitMu, p.list
 	}
 	return p
 }

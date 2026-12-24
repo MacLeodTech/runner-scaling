@@ -180,3 +180,42 @@ func TestParseKeyRejectsGarbage(t *testing.T) {
 		t.Fatal("want an error")
 	}
 }
+
+// Every finished run leaves its last answers behind, so the ETag cache has to be bounded: the scaler runs for months.
+func TestETagCacheIsBounded(t *testing.T) {
+	body := `{"jobs":[],"pad":"` + strings.Repeat("a", 1<<20) + `"}`
+	var full atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") != "" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full.Add(1)
+		w.Header().Set("ETag", `"x"`)
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, TokenAuth("tok"))
+	now := time.Unix(1_800_000_000, 0)
+	c.Now = func() time.Time { now = now.Add(time.Second); return now }
+	get := func(run int64) {
+		t.Helper()
+		if _, err := c.Jobs(context.Background(), "o", "r", run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for run := int64(1); run <= 40; run++ {
+		get(run)
+		get(1) // a run that is still polled
+	}
+	total := 0
+	for _, e := range c.etags {
+		total += len(e.body)
+	}
+	if total > maxCacheBytes {
+		t.Errorf("%d bytes cached, limit %d", total, maxCacheBytes)
+	}
+	if n := full.Load(); n != 40 {
+		t.Errorf("%d full answers for 40 runs: the run in use lost its ETag", n)
+	}
+}

@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 
 ## [Unreleased]
 
+### Security
+- The JIT config check refuses URLs written in ways the runner's parser may repair (`https:\\host`, `https:/host`, `//host`) and objects with two keys that
+  differ only in case. Both could carry a server, runner name or work folder past the pinned tenant if the scaler were taken over.
+- Dashboard lockout: a password guess is counted before it is checked, so parallel guesses no longer get past the limit of 5, and a flood of made-up
+  usernames no longer lifts the lockout of a real account.
+
+### Fixed
+- A slow teardown (prune, cache wipe) no longer holds up the guard's reaper. `gate_loss`, `max_runtime` and the memory backstop of the other slots keep running
+  meanwhile, and memory of a slot that is being torn down no longer counts towards reaping another one.
+- The reaper looks at a slot again after claiming it, so it can no longer remove a runner that started while it was listing containers.
+- Starts in two pools can no longer both be admitted against the same free `memory_budget`.
+- An image pull that fails after it started (disk full, registry gone) is reported as an error instead of passing as done.
+- The dashboard's cache of GitHub answers is limited to 16 MiB; it used to grow with every workflow run until the scaler restarted.
+
 ## [0.15.1] - 2026-12-16
 
 ### Added
