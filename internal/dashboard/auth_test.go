@@ -8,7 +8,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -329,5 +332,71 @@ func TestSyncAdminPassword(t *testing.T) {
 	}
 	if _, err := accts.SyncAdminPassword("short"); err == nil {
 		t.Error("policy not applied")
+	}
+}
+
+// Hashing is slow, so guesses sent side by side must be counted before they are checked, not after.
+func TestLockoutHoldsForParallelGuesses(t *testing.T) {
+	defer func(n int) { pbkdf2Iter = n }(pbkdf2Iter)
+	pbkdf2Iter = 50_000 // slow enough for the guesses to overlap
+	c, _, _ := newServer(t, "")
+	var checked atomic.Int64
+	var wg sync.WaitGroup
+	for range 60 {
+		wg.Go(func() {
+			resp, err := http.Post(c.url+"/api/login", "application/json", strings.NewReader(`{"Username":"admin","Password":"nope-nope"}`))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusUnauthorized {
+				checked.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := checked.Load(); n != maxFailures {
+		t.Errorf("%d of 60 parallel guesses were checked, want %d", n, maxFailures)
+	}
+}
+
+// The failure table is bounded, but filling it with made-up names must not free a real account.
+func TestLockoutSurvivesMadeUpNames(t *testing.T) {
+	var auth *Auth
+	c, _, _ := newServerWith(t, "", func(a *Auth) { auth = a })
+	for range maxFailures {
+		c.login("admin", "nope-nope")
+	}
+	for i := range 2500 {
+		auth.fail("ghost" + strconv.Itoa(i))
+	}
+	if code := c.login("admin", "admin"); code != http.StatusTooManyRequests {
+		t.Errorf("admin login answered %d after a flood of made-up names, want 429", code)
+	}
+	if n := len(auth.fails); n > 1100 {
+		t.Errorf("failure table grew to %d entries", n)
+	}
+}
+
+// Getting the current password right is not a failed guess, whatever is wrong with the new one.
+func TestRejectedNewPasswordDoesNotLockOut(t *testing.T) {
+	c, _, _ := newServer(t, "")
+	c.login("admin", "admin")
+	for i := range maxFailures + 1 {
+		if code, _ := c.do("POST", "/api/password", map[string]string{"old": "admin", "new": "short"}); code != http.StatusBadRequest {
+			t.Fatalf("try %d answered %d, want 400", i+1, code)
+		}
+	}
+}
+
+func TestFailureTableIsBoundedForAnyName(t *testing.T) {
+	var auth *Auth
+	newServerWith(t, "", func(a *Auth) { auth = a })
+	for i := range 2500 {
+		auth.fail("ip:" + strconv.Itoa(i))
+	}
+	if n := len(auth.fails); n > 1100 {
+		t.Errorf("failure table grew to %d entries", n)
 	}
 }

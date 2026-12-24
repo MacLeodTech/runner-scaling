@@ -131,8 +131,31 @@ func (a *Auth) locked(user string) bool {
 func (a *Auth) fail(user string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.countFailure(user)
+}
+
+// attempt counts a password guess as failed before it is checked and reports whether it may go ahead; a right password
+// clears the count. Checking takes long enough for many guesses to run side by side, and all of them would pass a
+// check that only looked at the failures so far.
+func (a *Auth) attempt(user string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if f := a.fails[user]; f != nil && f.n >= maxFailures && time.Now().Before(f.until) {
+		return false
+	}
+	a.countFailure(user)
+	return true
+}
+
+// countFailure records one failure; the caller holds mu.
+func (a *Auth) countFailure(user string) {
 	if len(a.fails) > 1000 { // names are attacker-chosen: don't let the table grow without bound
-		clear(a.fails)
+		for name := range a.fails {
+			// Entries of real accounts are few, and dropping one would lift its lockout.
+			if _, real := a.Accounts.Get(name); !real {
+				delete(a.fails, name)
+			}
+		}
 	}
 	f := a.fails[user]
 	if f == nil || time.Now().After(f.until) && f.n >= maxFailures {
@@ -235,7 +258,7 @@ func (a *Auth) routes(mux *http.ServeMux) {
 			return
 		}
 		in.Username = strings.ToLower(strings.TrimSpace(in.Username))
-		if a.locked(in.Username) {
+		if !a.attempt(in.Username) {
 			a.Log.Warn("login refused: locked out", "user", in.Username, "ip", clientIP(r))
 			a.audit(r, "login_locked", in.Username, "", "")
 			writeJSON(w, http.StatusTooManyRequests, apiErr{"too many failed attempts: try again in a few minutes"})
@@ -243,7 +266,6 @@ func (a *Auth) routes(mux *http.ServeMux) {
 		}
 		u, ok := a.Accounts.Authenticate(in.Username, in.Password)
 		if !ok {
-			a.fail(in.Username)
 			a.Log.Warn("login failed", "user", in.Username, "ip", clientIP(r))
 			a.audit(r, "login_failed", in.Username, "", "")
 			writeJSON(w, http.StatusUnauthorized, apiErr{"wrong username or password"})
@@ -281,16 +303,16 @@ func (a *Auth) routes(mux *http.ServeMux) {
 		if !post(w, r, &in) {
 			return
 		}
-		if a.locked(u.Name) { // the old-password check is a guessing oracle for a stolen session
+		if !a.attempt(u.Name) { // the old-password check is a guessing oracle for a stolen session
 			writeJSON(w, http.StatusTooManyRequests, apiErr{"too many failed attempts: try again in a few minutes"})
 			return
 		}
 		if _, ok := a.Accounts.Authenticate(u.Name, in.Old); !ok {
-			a.fail(u.Name)
 			a.audit(r, "password_change_failed", u.Name, "", "wrong current password")
 			writeJSON(w, 403, apiErr{"the current password is wrong"})
 			return
 		}
+		a.clear(u.Name)
 		if in.Old == in.New {
 			writeJSON(w, 400, apiErr{"choose a different password"})
 			return
@@ -299,7 +321,6 @@ func (a *Auth) routes(mux *http.ServeMux) {
 			a.writeErr(w, err)
 			return
 		}
-		a.clear(u.Name)
 		keep := ""
 		if c, err := r.Cookie(sessionCookie); err == nil {
 			keep = tokenKey(c.Value)
