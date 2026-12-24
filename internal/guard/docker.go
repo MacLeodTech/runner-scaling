@@ -118,6 +118,7 @@ func NewSocketDocker(socket string) *SocketDocker {
 	return &SocketDocker{c: &http.Client{Transport: tr}}
 }
 
+// do makes one API call. out is where the JSON answer goes, a func(io.Reader) error that reads the body itself, or nil.
 func (d *SocketDocker) do(ctx context.Context, method, p string, q url.Values, body, out any) (int, error) {
 	var rd io.Reader
 	if body != nil {
@@ -150,10 +151,12 @@ func (d *SocketDocker) do(ctx context.Context, method, p string, q url.Values, b
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return resp.StatusCode, fmt.Errorf("docker %s %s: %d %s", method, p, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
+	if read, ok := out.(func(io.Reader) error); ok {
+		return resp.StatusCode, read(resp.Body)
+	}
 	if out != nil {
 		return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
 	}
-	// Drain streaming responses (image pull) so the call returns when the work is done.
 	_, err = io.Copy(io.Discard, resp.Body)
 	return resp.StatusCode, err
 }
@@ -167,8 +170,27 @@ func (d *SocketDocker) ImageExists(ctx context.Context, ref string) (bool, error
 }
 
 func (d *SocketDocker) ImagePull(ctx context.Context, ref string) error {
-	_, err := d.do(ctx, http.MethodPost, "/images/create", pullQuery(ref), nil, nil)
+	_, err := d.do(ctx, http.MethodPost, "/images/create", pullQuery(ref), nil, pullResult)
 	return err
+}
+
+// pullResult reads an image pull's progress stream to its end, which is when the pull is done. Docker answers 200 as
+// soon as a pull starts, so a later failure (disk full, registry gone) is only reported as a message in the stream.
+func pullResult(r io.Reader) error {
+	dec := json.NewDecoder(r)
+	for {
+		var msg struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&msg); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("reading pull progress: %w", err)
+		}
+		if msg.Error != "" {
+			return errors.New(msg.Error)
+		}
+	}
 }
 
 // pullQuery is the query of the one image-pull call the guard makes.

@@ -57,10 +57,12 @@ type Guard struct {
 	d   Docker
 	log *slog.Logger
 
-	admitMu    sync.Mutex     // held across the memory-budget check and marking a slot as starting
+	admitMu    *sync.Mutex    // held across the memory-budget check and marking a slot as starting; shared by all pools
+	pools      []*Guard       // every pool of this process, this one included: they share the memory budget
 	afterAdmit func()         // test seam: runs after the budget check passes, before the slot is claimed; nil in production
-	mu         sync.Mutex     // guards starting only; never held across Docker calls that can take long
+	mu         sync.Mutex     // guards starting and stopping only; never held across Docker calls that can take long
 	starting   map[int]bool   // slots in transition: being started or being torn down (List shows both as Starting)
+	stopping   map[int]bool   // the slots in starting that are being torn down
 	keepMu     sync.Mutex     // guards keepCache and cacheDirty
 	keepCache  map[int]string // slot -> runner whose caches the scaler vouched for; consumed at teardown
 	cacheDirty map[int]bool   // slots whose caches could not be emptied
@@ -77,12 +79,14 @@ type Guard struct {
 }
 
 func New(cfg *Config, d Docker, log *slog.Logger) *Guard {
-	return &Guard{
-		cfg: cfg, d: d, log: log,
-		starting: map[int]bool{}, keepCache: map[int]string{}, cacheDirty: map[int]bool{},
+	g := &Guard{
+		cfg: cfg, d: d, log: log, admitMu: &sync.Mutex{},
+		starting: map[int]bool{}, stopping: map[int]bool{}, keepCache: map[int]string{}, cacheDirty: map[int]bool{},
 		nameRE:    regexp.MustCompile(`^` + regexp.QuoteMeta(cfg.Prefix) + `-([0-9]+)-[a-z0-9]{4,16}$`),
 		hostAvail: func() (int64, error) { return readMemAvailable("/proc/meminfo") },
 	}
+	g.pools = []*Guard{g}
+	return g
 }
 
 func (g *Guard) Info() api.Info {
@@ -308,8 +312,8 @@ func (g *Guard) Start(ctx context.Context, slot int, req api.StartRequest) error
 }
 
 // reserveSlot checks the memory budget and marks the slot as starting in one step. admitMu serialises it, so two
-// concurrent starts on this guard can't both be admitted against the same free memory: the second one's admit sees
-// the first one's slot as starting. (Two separate guards are covered by memoryBySlot counting created containers.)
+// concurrent starts, in one pool or in two, can't both be admitted against the same free memory: the second one's admit
+// sees the first one's slot as starting. (Separate guard processes are covered by slotLoads counting created containers.)
 func (g *Guard) reserveSlot(ctx context.Context, slot int) error {
 	g.admitMu.Lock()
 	defer g.admitMu.Unlock()
@@ -709,7 +713,7 @@ func (g *Guard) Stop(ctx context.Context, slot int) error {
 	return g.teardown(ctx, slot, true, !g.takeKeep(slot))
 }
 
-// claim marks a slot as in transition so nothing else starts, stops or reaps it, and reports whether it was free.
+// claim marks a slot as being torn down (or wiped) so nothing else starts, stops or reaps it, and reports whether it was free.
 // The slow work (wipes, prunes) then runs without g.mu, so it can't stall Start and List for the other slots.
 func (g *Guard) claim(slot int) bool {
 	g.mu.Lock()
@@ -718,12 +722,14 @@ func (g *Guard) claim(slot int) bool {
 		return false
 	}
 	g.starting[slot] = true
+	g.stopping[slot] = true
 	return true
 }
 
 func (g *Guard) release(slot int) {
 	g.mu.Lock()
 	delete(g.starting, slot)
+	delete(g.stopping, slot)
 	g.mu.Unlock()
 }
 
@@ -947,13 +953,19 @@ func (g *Guard) runnerStarts(ctx context.Context) (map[int]time.Time, error) {
 	return out, nil
 }
 
-// Reap tears down slots whose runner has exited (ephemeral runners exit after their one job) or is missing, and
-// slots whose runner has outlived max_runtime. Slots that are starting are never touched.
-func (g *Guard) Reap(ctx context.Context) {
+// Reap does one reap tick and waits for the teardowns it started.
+func (g *Guard) Reap(ctx context.Context) { g.reap(ctx).Wait() }
+
+// reap tears down slots whose runner has exited (ephemeral runners exit after their one job) or is missing, and
+// slots whose runner has outlived max_runtime. Slots that are starting are never touched. It returns once the
+// teardowns are under way, not when they are done: they can take minutes (prune, wipes), and the gate, max_runtime and
+// memory checks of the other slots must not wait for them. A slot being torn down stays claimed, so later ticks skip it.
+func (g *Guard) reap(ctx context.Context) *sync.WaitGroup {
+	wg := &sync.WaitGroup{}
 	slots, err := g.List(ctx)
 	if err != nil {
 		g.log.Error("reap: list", "err", err)
-		return
+		return wg
 	}
 	var starts map[int]time.Time
 	if g.cfg.MaxRuntime.Duration > 0 || g.cfg.memBudget > 0 {
@@ -964,7 +976,6 @@ func (g *Guard) Reap(ctx context.Context) {
 	}
 	gateLost := g.watchGate(slots)
 	reaped := map[int]bool{}
-	var wg sync.WaitGroup // teardowns can take minutes (prune, wipes): run them side by side, not one after another
 	for _, s := range slots {
 		if s.Starting {
 			continue
@@ -981,7 +992,7 @@ func (g *Guard) Reap(ctx context.Context) {
 				reason = "max_runtime"
 			}
 		}
-		if g.claim(s.Slot) {
+		if g.claimUnchanged(ctx, s) {
 			g.log.Info("reaping slot", "slot", s.Slot, "runner", s.RunnerName, "runner_state", s.RunnerState, "reason", reason)
 			g.count.add(CounterReapedPrefix + reason + "_total")
 			reaped[s.Slot] = true
@@ -993,8 +1004,28 @@ func (g *Guard) Reap(ctx context.Context) {
 			})
 		}
 	}
-	wg.Wait()
-	g.memoryBackstop(ctx, slots, starts, reaped)
+	g.memoryBackstop(ctx, wg, slots, starts, reaped)
+	return wg
+}
+
+// claimUnchanged claims a slot for teardown if it still holds the runner, in the state, that seen says. The list seen
+// came from may be older than a start that has finished since; once the slot is claimed nothing else can change it, so
+// a second look is reliable. When in doubt the slot is left for the next tick.
+func (g *Guard) claimUnchanged(ctx context.Context, seen api.Slot) bool {
+	if !g.claim(seen.Slot) {
+		return false
+	}
+	now, err := g.List(ctx)
+	if err != nil {
+		g.log.Error("reap: list", "err", err)
+	}
+	for _, s := range now {
+		if s.Slot == seen.Slot && s.RunnerName == seen.RunnerName && s.RunnerState == seen.RunnerState {
+			return true
+		}
+	}
+	g.release(seen.Slot)
+	return false
 }
 
 // watchGate notices when require_file disappears while slots are running. The gate only stops new slots from
@@ -1037,12 +1068,12 @@ func (g *Guard) gateLossMode() string {
 	return "warn"
 }
 
-// ReapLoop runs Reap until ctx ends.
+// ReapLoop reaps every reap_interval until ctx ends, without waiting for teardowns between ticks.
 func (g *Guard) ReapLoop(ctx context.Context) {
 	t := time.NewTicker(g.cfg.ReapInterval.Duration)
 	defer t.Stop()
 	for {
-		g.Reap(ctx)
+		g.reap(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -1126,14 +1157,17 @@ func (g *Guard) admit(ctx context.Context, slot int) error {
 		g.log.Warn("memory budget: cannot read stats, admitting", "slot", slot, "err", err)
 		return nil
 	}
-	// This guard's own slots that are still coming up may have no containers yet.
-	g.mu.Lock()
-	for n := range g.starting {
-		if _, ok := by[slotKey{g.cfg.Prefix, n}]; !ok && n != slot {
-			by[slotKey{g.cfg.Prefix, n}] = slotLoad{}
+	// Slots of any pool here that are still coming up may have no containers yet.
+	for _, p := range g.pools {
+		p.mu.Lock()
+		for n := range p.starting {
+			k := slotKey{p.cfg.Prefix, n}
+			if _, ok := by[k]; !ok && (p != g || n != slot) {
+				by[k] = slotLoad{}
+			}
 		}
+		p.mu.Unlock()
 	}
-	g.mu.Unlock()
 	// A slot counts as its measured use, but at least the reserve, and while its containers are young at least a
 	// share of their limits: they look light now and will grow.
 	var total, measured int64
@@ -1176,13 +1210,13 @@ func (g *Guard) effectiveBudget(runnersUsed int64) (budget, avail int64, limited
 }
 
 // hostShort reports that the host's available memory is below half the headroom: real pressure from outside the
-// runners, not just a smaller budget.
-func (g *Guard) hostShort() bool {
+// runners, not just a smaller budget. leaving is memory about to be freed by slots that are being torn down.
+func (g *Guard) hostShort(leaving int64) bool {
 	if g.cfg.memHeadroom <= 0 || g.hostAvail == nil {
 		return false
 	}
 	avail, err := g.hostAvail()
-	return err == nil && avail < g.cfg.memHeadroom/2
+	return err == nil && avail+leaving < g.cfg.memHeadroom/2
 }
 
 // readMemAvailable returns MemAvailable from a /proc/meminfo-style file, in bytes. A container sees the host's figure.
@@ -1208,8 +1242,10 @@ func parseMemAvailable(s string) (int64, error) {
 }
 
 // memoryBackstop reaps this guard's newest running slot once measured use has been over memory_budget on 3
-// consecutive reap ticks. It makes no stats calls unless a budget is set and a slot of this guard is running.
-func (g *Guard) memoryBackstop(ctx context.Context, slots []api.Slot, starts map[int]time.Time, reaped map[int]bool) {
+// consecutive reap ticks. It makes no stats calls unless a budget is set and a slot of this guard is running. Slots
+// already being torn down don't count: their memory is on its way out, and no other job should pay for it. The teardown
+// it starts is added to wg.
+func (g *Guard) memoryBackstop(ctx context.Context, wg *sync.WaitGroup, slots []api.Slot, starts map[int]time.Time, reaped map[int]bool) {
 	if g.cfg.memBudget <= 0 {
 		return
 	}
@@ -1228,11 +1264,20 @@ func (g *Guard) memoryBackstop(ctx context.Context, slots []api.Slot, starts map
 		g.log.Warn("memory budget: cannot read stats", "err", err)
 		return
 	}
-	var total int64
+	var total, leaving int64
+	for _, p := range g.pools {
+		p.mu.Lock()
+		for n := range p.stopping {
+			k := slotKey{p.cfg.Prefix, n}
+			leaving += by[k]
+			delete(by, k)
+		}
+		p.mu.Unlock()
+	}
 	for _, m := range by {
 		total += m
 	}
-	short := g.hostShort()
+	short := g.hostShort(leaving)
 	if total <= g.cfg.memBudget && !short {
 		g.overMem = 0
 		return
@@ -1247,14 +1292,16 @@ func (g *Guard) memoryBackstop(ctx context.Context, slots []api.Slot, starts map
 			victim = s
 		}
 	}
-	if g.claim(victim.Slot) {
+	if g.claimUnchanged(ctx, victim) {
 		g.count.add(CounterReapedPrefix + "memory_budget_total")
 		g.log.Info("reaping slot", "slot", victim.Slot, "runner", victim.RunnerName, "runner_state", victim.RunnerState,
 			"reason", "memory_budget", "host_short", short, "in_use", fmtBytes(total), "budget", fmtBytes(g.cfg.memBudget))
-		if err := g.teardown(ctx, victim.Slot, true, true); err != nil {
-			g.log.Error("reap: teardown", "slot", victim.Slot, "err", err)
-		}
-		g.release(victim.Slot)
+		wg.Go(func() {
+			if err := g.teardown(ctx, victim.Slot, true, true); err != nil {
+				g.log.Error("reap: teardown", "slot", victim.Slot, "err", err)
+			}
+			g.release(victim.Slot)
+		})
 	}
 }
 
