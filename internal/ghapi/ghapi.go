@@ -107,9 +107,13 @@ var ErrRateLow = errors.New("GitHub rate limit nearly used up; waiting for it to
 // minRemaining is how many requests are always left alone for the scale set's own use.
 const minRemaining = 200
 
+// maxCacheBytes bounds the bodies kept for conditional requests; the least recently used go first.
+const maxCacheBytes = 16 << 20
+
 type cached struct {
 	etag string
 	body []byte
+	used time.Time
 }
 
 // Client talks to the GitHub REST API. Safe for concurrent use.
@@ -148,6 +152,10 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		return nil, ErrRateLow
 	}
 	prev, have := c.etags[path]
+	if have {
+		prev.used = c.Now()
+		c.etags[path] = prev
+	}
 	c.mu.Unlock()
 
 	tok, err := c.Auth.Token(ctx)
@@ -189,7 +197,7 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		return prev.body, nil
 	case resp.StatusCode == http.StatusOK:
 		if et := resp.Header.Get("ETag"); et != "" {
-			c.etags[path] = cached{et, body}
+			c.remember(path, cached{et, body, c.Now()})
 		}
 		c.status.LastOK, c.status.Error = c.Now(), ""
 		return body, nil
@@ -206,6 +214,26 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		c.status.Error = e.Error()
 	}
 	return nil, e
+}
+
+// remember stores an answer for conditional requests and drops the least recently used ones over maxCacheBytes. A run
+// that has ended is never asked about again, so its answers are the ones that go. Callers hold c.mu.
+func (c *Client) remember(path string, e cached) {
+	c.etags[path] = e
+	total := 0
+	for _, v := range c.etags {
+		total += len(v.body)
+	}
+	for total > maxCacheBytes {
+		oldest := ""
+		for p, v := range c.etags {
+			if oldest == "" || v.used.Before(c.etags[oldest].used) {
+				oldest = p
+			}
+		}
+		total -= len(c.etags[oldest].body)
+		delete(c.etags, oldest)
+	}
 }
 
 func (c *Client) fail(err error) {
